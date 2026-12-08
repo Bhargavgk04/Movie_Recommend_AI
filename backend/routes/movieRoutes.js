@@ -84,52 +84,27 @@ router.get('/stats', async (req, res) => {
 // Get trending movies - Use TMDB API exclusively for real-time data with region support
 router.get('/movies/trending', async (req, res) => {
   try {
-    const { limit = 20, region = 'all' } = req.query;
+    const { limit = 20, region = 'all', timeWindow = 'day' } = req.query;
     
-    console.log(`📈 Fetching ${limit} ${region} trending movies from TMDB API...`);
+    console.log(`📈 Fetching ${limit} ${region} trending movies (Buzz) from TMDB API...`);
     
     let movies = [];
     
     try {
-      // Get trending movies directly from TMDB for real-time data with region support
-      const tmdbMovies = await TMDBService.getTrendingMovies('week', parseInt(limit), region);
-      
-      if (tmdbMovies && tmdbMovies.length > 0) {
-        // TMDB movies are already in the correct format, just need to format them properly
-        movies = tmdbMovies.map(movie => ({
-          _id: `tmdb_${movie.tmdb_id}`,
-          tmdb_id: movie.tmdb_id,
-          movie_name: movie.title,
-          original_title: movie.original_title,
-          year: movie.year,
-          release_date: movie.release_date,
-          genre_ids: JSON.stringify(movie.genre_ids || []),
-          overview: movie.overview || '',
-          rating: movie.vote_average || 0,
-          vote_count: movie.vote_count || 0,
-          popularity: movie.popularity || 0,
-          poster_url: movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : '',
-          poster_url_hd: movie.poster_path ? `https://image.tmdb.org/t/p/original${movie.poster_path}` : '',
-          backdrop_url: movie.backdrop_path ? `https://image.tmdb.org/t/p/original${movie.backdrop_path}` : '',
-          adult: movie.adult || false,
-          original_language: movie.original_language || 'en',
-          source: 'TMDB'
-        }));
-        console.log(`✅ Got ${movies.length} ${region} trending movies from TMDB`);
-      }
+      const tmdbMovies = await TMDBService.getTrendingMovies(timeWindow, parseInt(limit), region);
+      movies = tmdbMovies.map(movie => formatMovieData(movie, 'TMDB'));
+      console.log(`✅ Got ${movies.length} ${region} trending movies from TMDB`);
     } catch (tmdbError) {
       console.log(`TMDB ${region} trending failed:`, tmdbError.message);
       
-      // Fallback to database only if TMDB completely fails
+      // Fallback logic
       try {
-        console.log(`Falling back to database ${region} trending movies...`);
+        console.log(`Falling back to database for ${region} trending movies...`);
         let query = {};
-        
-        // Add region-specific filters for database fallback
         if (region === 'indian') {
-          query.original_language = { $in: ['hi', 'ta', 'te', 'bn', 'ml', 'kn', 'pa', 'gu', 'mr', 'or', 'as', 'ne'] };
+          query.original_language = { $in: ['hi', 'ta', 'te', 'bn', 'ml', 'kn'] };
         } else if (region === 'foreign') {
-          query.original_language = { $nin: ['hi', 'ta', 'te', 'bn', 'ml', 'kn', 'pa', 'gu', 'mr', 'or', 'as', 'ne'] };
+          query.original_language = { $nin: ['hi', 'ta', 'te', 'bn', 'ml', 'kn'] };
         }
         
         const dbMovies = await Movie.find(query)
@@ -138,9 +113,8 @@ router.get('/movies/trending', async (req, res) => {
           .lean();
         
         movies = dbMovies.map(movie => formatMovieData(movie, 'Database'));
-        console.log(`📊 Fallback: Got ${movies.length} ${region} trending movies from database`);
       } catch (dbError) {
-        console.log(`Database ${region} trending fallback failed:`, dbError.message);
+        console.log(`Database fallback failed:`, dbError.message);
       }
     }
     
@@ -148,11 +122,7 @@ router.get('/movies/trending', async (req, res) => {
       success: true,
       data: movies,
       total: movies.length,
-      page: 1,
-      totalPages: 1,
-      hasMore: false,
-      lastUpdated: new Date().toISOString(),
-      source: movies.length > 0 ? (movies[0].source || 'TMDB') : 'TMDB',
+      source: movies.length > 0 && movies[0].source ? movies[0].source : 'TMDB',
       region: region
     });
   } catch (error) {
@@ -171,30 +141,10 @@ router.get('/movies/popular', async (req, res) => {
     let movies = [];
     
     try {
-      // Get popular movies directly from TMDB for real-time data with region support
       const tmdbMovies = await TMDBService.getPopularMovies(parseInt(limit), region);
       
       if (tmdbMovies && tmdbMovies.length > 0) {
-        // TMDB movies are already in the correct format, just need to format them properly
-        movies = tmdbMovies.map(movie => ({
-          _id: `tmdb_${movie.tmdb_id}`,
-          tmdb_id: movie.tmdb_id,
-          movie_name: movie.title,
-          original_title: movie.original_title,
-          year: movie.year,
-          release_date: movie.release_date,
-          genre_ids: JSON.stringify(movie.genre_ids || []),
-          overview: movie.overview || '',
-          rating: movie.vote_average || 0,
-          vote_count: movie.vote_count || 0,
-          popularity: movie.popularity || 0,
-          poster_url: movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : '',
-          poster_url_hd: movie.poster_path ? `https://image.tmdb.org/t/p/original${movie.poster_path}` : '',
-          backdrop_url: movie.backdrop_path ? `https://image.tmdb.org/t/p/original${movie.backdrop_path}` : '',
-          adult: movie.adult || false,
-          original_language: movie.original_language || 'en',
-          source: 'TMDB'
-        }));
+        movies = tmdbMovies.map(movie => formatMovieData(movie, 'TMDB'));
         console.log(`✅ Got ${movies.length} ${region} popular movies from TMDB`);
       }
     } catch (tmdbError) {
@@ -238,6 +188,48 @@ router.get('/movies/popular', async (req, res) => {
   } catch (error) {
     console.error(`Popular ${region} movies error:`, error);
     res.status(500).json({ success: false, error: `Failed to fetch popular ${region} movies` });
+  }
+});
+
+// Get recent releases (Now Playing)
+router.get('/movies/recent', async (req, res) => {
+  try {
+    const { limit = 20, region = 'all' } = req.query;
+    console.log(`🎬 Fetching ${limit} ${region} recent releases (now playing) from TMDB...`);
+    
+    const tmdbMovies = await TMDBService.getNowPlayingMovies(parseInt(limit), region);
+    const movies = tmdbMovies.map(movie => formatMovieData(movie, 'TMDB'));
+
+    res.json({
+      success: true,
+      data: movies,
+      total: movies.length,
+      source: 'TMDB'
+    });
+  } catch (error) {
+    console.error('Recent movies error:', error);
+    res.status(500).json({ success: false, error: 'Failed to fetch recent releases' });
+  }
+});
+
+// Get upcoming movies (Creating Buzz)
+router.get('/movies/upcoming', async (req, res) => {
+  try {
+    const { limit = 20, region = 'all' } = req.query;
+    console.log(`🚀 Fetching ${limit} ${region} upcoming movies from TMDB...`);
+    
+    const tmdbMovies = await TMDBService.getUpcomingMovies(parseInt(limit), region);
+    const movies = tmdbMovies.map(movie => formatMovieData(movie, 'TMDB'));
+
+    res.json({
+      success: true,
+      data: movies,
+      total: movies.length,
+      source: 'TMDB'
+    });
+  } catch (error) {
+    console.error('Upcoming movies error:', error);
+    res.status(500).json({ success: false, error: 'Failed to fetch upcoming movies' });
   }
 });
 
@@ -649,7 +641,7 @@ router.get('/movies/browse', async (req, res) => {
 // Search movies endpoint - now includes both database and TMDB
 router.get('/search-movies', async (req, res) => {
   try {
-    const { q, limit = 15 } = req.query;
+    const { q, limit = 25 } = req.query; // Increased default limit
     
     if (!q || q.length < 2) {
       return res.json({ movies: [] });
@@ -657,64 +649,223 @@ router.get('/search-movies', async (req, res) => {
 
     let allMovies = [];
 
-    // Search in database first
+    // Enhanced database search with better matching
     try {
-      const dbMovies = await Movie.find({
-        $or: [
-          { title: { $regex: q, $options: 'i' } },
-          { overview: { $regex: q, $options: 'i' } }
-        ]
-      })
-      .limit(parseInt(limit))
-      .select('id title year overview poster mpaa_rating canRecommend source')
-      .lean();
+      console.log(`🔍 Searching database for: "${q}"`);
+      
+      // Create multiple search patterns for better matching
+      const searchPatterns = [
+        // Exact title match (highest priority)
+        { title: { $regex: `^${q}$`, $options: 'i' } },
+        // Starts with query
+        { title: { $regex: `^${q}`, $options: 'i' } },
+        // Contains query as whole word
+        { title: { $regex: `\\b${q}\\b`, $options: 'i' } },
+        // Contains query anywhere in title
+        { title: { $regex: q, $options: 'i' } },
+        // Contains query in overview (lower priority)
+        { overview: { $regex: q, $options: 'i' } }
+      ];
+
+      // Execute searches in order of priority
+      const searchPromises = searchPatterns.map(async (pattern, index) => {
+        try {
+          const movies = await Movie.find(pattern)
+            .limit(parseInt(limit))
+            .select('id title year overview poster mpaa_rating canRecommend source')
+            .lean();
+          
+          return movies.map(movie => ({
+            ...movie,
+            searchPriority: index // Add priority for sorting
+          }));
+        } catch (err) {
+          console.log(`Search pattern ${index} failed:`, err.message);
+          return [];
+        }
+      });
+
+      const searchResults = await Promise.all(searchPromises);
+      const combinedResults = searchResults.flat();
+
+      // Remove duplicates while preserving highest priority
+      const uniqueMovies = new Map();
+      combinedResults.forEach(movie => {
+        const key = movie.id || movie._id.toString();
+        if (!uniqueMovies.has(key) || uniqueMovies.get(key).searchPriority > movie.searchPriority) {
+          uniqueMovies.set(key, movie);
+        }
+      });
 
       // Format database movies
-      const formattedDbMovies = dbMovies.map(movie => ({
-        id: movie.id || movie._id.toString(),
-        title: movie.title,
-        year: movie.year?.toString() || 'Unknown',
-        rating: movie.mpaa_rating || 'Not Rated',
-        overview: movie.overview || '',
-        poster: movie.poster,
-        displayText: `${movie.title} (${movie.year || 'Unknown'})`,
-        canRecommend: movie.canRecommend !== false && movie.overview && movie.overview.length > 20,
-        source: movie.source || 'Database'
-      }));
+      const formattedDbMovies = Array.from(uniqueMovies.values())
+        .sort((a, b) => {
+          // Sort by search priority first, then by year
+          if (a.searchPriority !== b.searchPriority) {
+            return a.searchPriority - b.searchPriority;
+          }
+          return (parseInt(b.year) || 0) - (parseInt(a.year) || 0);
+        })
+        .slice(0, parseInt(limit))
+        .map(movie => ({
+          id: movie.id || movie._id.toString(),
+          title: movie.title,
+          year: movie.year?.toString() || 'Unknown',
+          rating: movie.mpaa_rating || 'Not Rated',
+          overview: movie.overview || '',
+          poster: movie.poster,
+          displayText: `${movie.title} (${movie.year || 'Unknown'})`,
+          canRecommend: movie.canRecommend !== false && movie.overview && movie.overview.length > 20,
+          source: movie.source || 'Database'
+        }));
 
       allMovies = [...formattedDbMovies];
+      console.log(`📊 Found ${allMovies.length} movies in database`);
     } catch (dbError) {
       console.log('Database search failed:', dbError.message);
     }
 
-    // Search TMDB API if we need more results
+    // Always search TMDB API for comprehensive results
+    try {
+      console.log(`🌐 Searching TMDB for comprehensive results...`);
+      const tmdbMovies = await TMDBService.searchMovies(q, parseInt(limit));
+      
+      // Filter out duplicates by title (case-insensitive)
+      const existingTitles = new Set(allMovies.map(m => m.title.toLowerCase()));
+      const newTmdbMovies = tmdbMovies.filter(movie => 
+        !existingTitles.has(movie.title.toLowerCase())
+      );
+      
+      allMovies = [...allMovies, ...newTmdbMovies];
+      console.log(`✅ Added ${newTmdbMovies.length} movies from TMDB`);
+    } catch (tmdbError) {
+      console.log('TMDB search failed:', tmdbError.message);
+    }
+
+    // Final sorting by relevance
+    allMovies.sort((a, b) => {
+      const titleA = (a.title || '').toLowerCase();
+      const titleB = (b.title || '').toLowerCase();
+      const queryLower = q.toLowerCase();
+      
+      // Exact matches first
+      const exactMatchA = titleA === queryLower;
+      const exactMatchB = titleB === queryLower;
+      if (exactMatchA && !exactMatchB) return -1;
+      if (!exactMatchA && exactMatchB) return 1;
+      
+      // Starts with query
+      const startsWithA = titleA.startsWith(queryLower);
+      const startsWithB = titleB.startsWith(queryLower);
+      if (startsWithA && !startsWithB) return -1;
+      if (!startsWithA && startsWithB) return 1;
+      
+      // Database results before TMDB results for same relevance
+      if (a.source === 'Database' && b.source !== 'Database') return -1;
+      if (a.source !== 'Database' && b.source === 'Database') return 1;
+      
+      // Sort by year (newer first)
+      return (parseInt(b.year) || 0) - (parseInt(a.year) || 0);
+    });
+
+    // Limit final results
+    const finalResults = allMovies.slice(0, parseInt(limit));
+    
+    console.log(`✅ Returning ${finalResults.length} total results for "${q}"`);
+    res.json({ movies: finalResults });
+  } catch (error) {
+    console.error('Search error:', error);
+    res.status(500).json({ error: 'Search failed' });
+  }
+});
+
+// Movie suggestions endpoint for autocomplete (used by navbar)
+router.get('/movies/suggestions', async (req, res) => {
+  try {
+    const { q, limit = 8 } = req.query;
+    
+    if (!q || q.length < 2) {
+      return res.json({ success: true, data: [] });
+    }
+
+    let allMovies = [];
+
+    // Search database first with exact and partial matches
+    try {
+      console.log(`🔍 Getting suggestions for: "${q}"`);
+      
+      const dbMovies = await Movie.find({
+        $or: [
+          { title: { $regex: `^${q}`, $options: 'i' } }, // Starts with query
+          { title: { $regex: q, $options: 'i' } } // Contains query
+        ]
+      })
+      .limit(parseInt(limit))
+      .select('_id movie_name title year rating poster_url overview')
+      .lean();
+
+      // Format database movies for suggestions
+      const formattedDbMovies = dbMovies.map(movie => ({
+        _id: movie._id.toString(),
+        movie_name: movie.movie_name || movie.title,
+        year: movie.year,
+        rating: movie.rating || 0,
+        poster_url: movie.poster_url,
+        overview: movie.overview || ''
+      }));
+
+      allMovies = [...formattedDbMovies];
+    } catch (dbError) {
+      console.log('Database suggestions failed:', dbError.message);
+    }
+
+    // Add TMDB suggestions if needed
     if (allMovies.length < limit) {
       try {
         const tmdbMovies = await TMDBService.searchMovies(q, limit - allMovies.length);
         
-        // Filter out duplicates
-        const existingTitles = new Set(allMovies.map(m => m.title.toLowerCase()));
-        const newTmdbMovies = tmdbMovies.filter(movie => 
-          !existingTitles.has(movie.title.toLowerCase())
-        );
-        
-        allMovies = [...allMovies, ...newTmdbMovies];
+        // Convert TMDB format to suggestions format
+        const tmdbSuggestions = tmdbMovies
+          .filter(movie => !allMovies.some(existing => 
+            existing.movie_name.toLowerCase() === movie.title.toLowerCase()
+          ))
+          .map(movie => ({
+            _id: `tmdb_${movie.id}`,
+            movie_name: movie.title,
+            year: movie.year,
+            rating: movie.vote_average || 0,
+            poster_url: movie.poster,
+            overview: movie.overview || ''
+          }));
+
+        allMovies = [...allMovies, ...tmdbSuggestions];
       } catch (tmdbError) {
-        console.log('TMDB search failed:', tmdbError.message);
+        console.log('TMDB suggestions failed:', tmdbError.message);
       }
     }
 
-    // Sort by relevance (database results first, then by year)
+    // Sort by relevance
+    const queryLower = q.toLowerCase();
     allMovies.sort((a, b) => {
-      if (a.source === 'Database' && b.source !== 'Database') return -1;
-      if (a.source !== 'Database' && b.source === 'Database') return 1;
-      return (parseInt(b.year) || 0) - (parseInt(a.year) || 0);
+      const titleA = (a.movie_name || '').toLowerCase();
+      const titleB = (b.movie_name || '').toLowerCase();
+      
+      const startsWithA = titleA.startsWith(queryLower);
+      const startsWithB = titleB.startsWith(queryLower);
+      
+      if (startsWithA && !startsWithB) return -1;
+      if (!startsWithA && startsWithB) return 1;
+      
+      return titleA.localeCompare(titleB);
     });
 
-    res.json({ movies: allMovies.slice(0, limit) });
+    const finalResults = allMovies.slice(0, parseInt(limit));
+    console.log(`✅ Returning ${finalResults.length} suggestions for "${q}"`);
+    
+    res.json({ success: true, data: finalResults });
   } catch (error) {
-    console.error('Search error:', error);
-    res.status(500).json({ error: 'Search failed' });
+    console.error('Suggestions error:', error);
+    res.status(500).json({ success: false, error: 'Failed to get suggestions' });
   }
 });
 

@@ -1,14 +1,15 @@
+const path = require('path');
+const dotenv = require('dotenv');
+dotenv.config({ path: path.join(__dirname, '../.env') });
+
 const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
-const dotenv = require('dotenv');
 
 // Import routes
 const movieRoutes = require('./routes/movieRoutes');
 const aiRecommenderRoutes = require('./routes/aiRecommenderRoutes');
 const filterRoutes = require('./routes/filterRoutes');
-
-dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -31,9 +32,9 @@ mongoose.connection.on('error', (err) => {
   console.error('MongoDB connection error:', err);
 });
 
-// Routes
+// Routes - Mount at root /api to match route definitions
 app.use('/api', movieRoutes);
-app.use('/api', aiRecommenderRoutes);
+app.use('/api/ai-recommender', aiRecommenderRoutes);
 app.use('/api', filterRoutes);
 
 // Health check

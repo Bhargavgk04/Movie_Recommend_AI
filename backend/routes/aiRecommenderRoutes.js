@@ -1,12 +1,62 @@
 const express = require('express');
-const Movie = require('../models/Movie');
 const TMDBService = require('../services/tmdbService');
-const { applyCustomizationFilters, calculateSimilarity, generateRecommendationReasons } = require('../utils/recommendationUtils');
+const { 
+  applyCustomizationFilters, 
+  calculatePlotSimilarityWithAI, 
+  generateAIRecommendationReasons,
+  findSimilarMoviesFromTMDB,
+  getQuotaStatus
+} = require('../utils/recommendationUtils');
+const { enhanceMovieWithAlgorithmicAnalysis } = require('../utils/fallbackRecommendation');
 const router = express.Router();
 
-// AI Recommender endpoint with customization support
-router.post('/ai-recommender', async (req, res) => {
+// Quota status endpoint
+router.get('/quota-status', async (req, res) => {
   try {
+    const quotaStatus = await getQuotaStatus();
+    res.json({
+      success: true,
+      quota: quotaStatus,
+      recommendations: {
+        hasAvailableModels: Object.values(quotaStatus.models).some(model => model.available),
+        fallbackActive: !Object.values(quotaStatus.models).some(model => model.available),
+        nextReset: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: 'Failed to get quota status'
+    });
+  }
+});
+
+// Test endpoint
+router.post('/test', (req, res) => {
+  console.log('🧪 Test endpoint hit');
+  res.json({ success: true, message: 'Test endpoint working' });
+});
+
+// Algorithmic Recommender endpoint (enhanced on frontend with Grok)
+router.post('/', async (req, res) => {
+  console.log('🎬 AI Recommender request received (Algorithmic + Frontend Grok)');
+  
+  let isTimedOut = false;
+  
+  // Set timeout for better user experience
+  const timeoutId = setTimeout(() => {
+    if (!res.headersSent) {
+      isTimedOut = true;
+      console.log('⏰ AI Recommender request timed out after 15 seconds');
+      res.status(408).json({
+        success: false,
+        error: 'Request timed out. Please try again.'
+      });
+    }
+  }, 15000); // 15 seconds for AI processing
+
+  try {
+    const startTime = Date.now();
     const {
       movieName,
       movieId,
@@ -24,148 +74,143 @@ router.post('/ai-recommender', async (req, res) => {
 
     // Validate input
     if (!movieName || !overview) {
-      return res.status(400).json({
-        success: false,
-        error: 'Movie name and overview are required'
-      });
-    }
-
-    if (!overview || overview.trim().length < 20) {
-      return res.status(400).json({
-        success: false,
-        error: `"${movieName}" doesn't have enough plot details for AI analysis. Please try another movie.`
-      });
-    }
-
-    // Extract customization options
-    const {
-      mood = '',
-      era = '',
-      contentRating = '',
-      popularity = '',
-      language = '',
-      region = '',
-      specialPreferences = ''
-    } = customization;
-
-    console.log('Customization filters:', {
-      mood, era, contentRating, popularity, language, region, specialPreferences
-    });
-
-    // Get movies from both database and TMDB API
-    let allMovies = [];
-    
-    try {
-      // Get movies from database
-      const dbMovies = await Movie.find({
-        canRecommend: { $ne: false },
-        overview: { $exists: true, $ne: '' }
-      }).lean();
-      
-      console.log(`Database movies: ${dbMovies.length}`);
-      allMovies = [...dbMovies];
-    } catch (dbError) {
-      console.log('Database query failed, using TMDB only:', dbError.message);
-    }
-
-    // Get movies from TMDB API based on customization
-    try {
-      const tmdbMovies = await TMDBService.getMoviesByCustomization(customization, 100);
-      console.log(`TMDB movies: ${tmdbMovies.length}`);
-      
-      // Merge TMDB movies with database movies (avoid duplicates)
-      const existingTitles = new Set(allMovies.map(m => m.title?.toLowerCase()));
-      const newTmdbMovies = tmdbMovies.filter(movie => 
-        !existingTitles.has(movie.title?.toLowerCase())
-      );
-      
-      allMovies = [...allMovies, ...newTmdbMovies];
-      console.log(`Total movies after TMDB merge: ${allMovies.length}`);
-    } catch (tmdbError) {
-      console.log('TMDB API failed, using database only:', tmdbError.message);
-    }
-
-    if (allMovies.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'No movies available for recommendations. Please check your internet connection or try different filters.'
-      });
-    }
-
-    // Apply customization filters
-    const filteredMovies = applyCustomizationFilters(
-      allMovies,
-      { mood, era, contentRating, popularity, language, region, specialPreferences }
-    );
-
-    console.log(`Movies after filtering: ${filteredMovies.length}`);
-
-    // Check if we have enough movies after filtering
-    if (filteredMovies.length === 0) {
-      // Try to get more movies from TMDB with relaxed filters
-      try {
-        console.log('No filtered movies found, trying TMDB with relaxed filters...');
-        const relaxedCustomization = { ...customization };
-        
-        // Keep only the most important filters
-        if (language) relaxedCustomization.mood = '';
-        if (region) relaxedCustomization.era = '';
-        
-        const additionalMovies = await TMDBService.getMoviesByCustomization(relaxedCustomization, 50);
-        const relaxedFiltered = applyCustomizationFilters(
-          additionalMovies,
-          { mood: '', era: '', contentRating, popularity: '', language, region, specialPreferences: '' }
-        );
-        
-        if (relaxedFiltered.length > 0) {
-          console.log(`Found ${relaxedFiltered.length} movies with relaxed filters`);
-          const recommendations = await getPersonalizedRecommendations(
-            movieName,
-            overview,
-            relaxedFiltered,
-            limit
-          );
-          
-          return res.json({
-            success: true,
-            targetMovie: {
-              title: movieName,
-              year: year?.toString() || 'Unknown',
-              rating: rating || 'Not Rated',
-              overview: overview,
-              poster: null,
-              source: 'Database'
-            },
-            recommendations: recommendations,
-            metadata: {
-              analysisTime: '1.5s',
-              totalRecommendations: recommendations.length,
-              aiModel: 'Hybrid AI Engine (Database + TMDB)',
-              filtersApplied: getAppliedFiltersSummary(customization),
-              originalDatasetSize: allMovies.length,
-              filteredDatasetSize: relaxedFiltered.length,
-              note: 'Used relaxed filters due to limited matches',
-              timestamp: new Date().toISOString()
-            }
-          });
-        }
-      } catch (relaxedError) {
-        console.log('Relaxed TMDB search also failed:', relaxedError.message);
+      clearTimeout(timeoutId);
+      if (!res.headersSent && !isTimedOut) {
+        return res.status(400).json({
+          success: false,
+          error: 'Movie name and overview are required'
+        });
       }
+      return;
+    }
+
+    // Check for required API keys with better error messages
+    if (!process.env.TMDB_API_KEY) {
+      clearTimeout(timeoutId);
+      if (!res.headersSent && !isTimedOut) {
+        return res.status(500).json({
+          success: false,
+          error: 'TMDB API key not configured'
+        });
+      }
+      return;
+    }
+
+    // Backend uses high-performance algorithmic analysis
+    console.log('🚀 Starting algorithmic recommendation process...');
+    
+    // Create target movie object
+    const targetMovie = {
+      title: movieName,
+      overview: overview,
+      year: year,
+      rating: rating,
+      tmdb_id: movieId?.startsWith('tmdb_') ? movieId.replace('tmdb_', '') : null
+    };
+
+    // Step 1: Find candidate movies from TMDB
+    console.log('📡 Step 1: Finding candidate movies from TMDB...');
+    const candidateMovies = await findSimilarMoviesFromTMDB(targetMovie, customization, TMDBService, 100);
+    
+    if (candidateMovies.length === 0) {
+      clearTimeout(timeoutId);
+      if (!res.headersSent && !isTimedOut) {
+        return res.status(400).json({
+          success: false,
+          error: 'No candidate movies found from TMDB. Please try different filters.'
+        });
+      }
+      return;
+    }
+
+    console.log(`📊 Found ${candidateMovies.length} candidate movies from TMDB`);
+
+    // Step 2: Apply customization filters
+    console.log('🔍 Step 2: Applying customization filters...');
+    const filteredMovies = applyCustomizationFilters(candidateMovies, customization);
+    
+    if (filteredMovies.length === 0) {
+      clearTimeout(timeoutId);
+      if (!res.headersSent && !isTimedOut) {
+        return res.status(400).json({
+          success: false,
+          error: 'No movies match your filters. Please try broader criteria.'
+        });
+      }
+      return;
+    }
+
+    console.log(`🎯 ${filteredMovies.length} movies after filtering`);
+
+    // Step 3: Calculate plot similarity
+    console.log('🎯 Step 3: Calculating plot similarities...');
+    const moviesWithSimilarity = [];
+    
+    // Process movies efficiently in batches - increased for frontend AI ranking
+    const batchSize = 15;
+    const maxMoviesToProcess = Math.min(filteredMovies.length, 60); 
+    
+    for (let i = 0; i < maxMoviesToProcess; i += batchSize) {
+      const batch = filteredMovies.slice(i, i + batchSize);
+      console.log(`🎯 Processing algorithmic batch ${Math.floor(i/batchSize) + 1}/${Math.ceil(maxMoviesToProcess/batchSize)}`);
       
-      return res.status(400).json({
-        success: false,
-        error: 'No movies found matching your customization criteria. Please try different filters or remove some restrictions.'
+      const batchPromises = batch.map(async (movie) => {
+        try {
+          const similarity = await calculatePlotSimilarityWithAI(overview, movie.overview);
+          return {
+            ...movie,
+            similarity: similarity,
+            analysisMethod: 'Algorithmic'
+          };
+        } catch (error) {
+          console.error(`⚠️ Error analyzing ${movie.title}:`, error.message);
+          const enhancedMovie = enhanceMovieWithAlgorithmicAnalysis(movie, targetMovie);
+          return {
+            ...enhancedMovie,
+            analysisMethod: 'Algorithmic Fallback'
+          };
+        }
+      });
+      
+      const batchResults = await Promise.all(batchPromises);
+      moviesWithSimilarity.push(...batchResults);
+      
+      if (i + batchSize < maxMoviesToProcess) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
+
+    console.log(`🎯 Calculated similarities for ${moviesWithSimilarity.length} movies`);
+
+    // Step 4: Sort and prepare for frontend
+    moviesWithSimilarity.sort((a, b) => b.similarity - a.similarity);
+
+    // Step 5: Generate recommendations
+    console.log('📝 Step 4: Preparing candidates for Grok ranking...');
+    const topMovies = moviesWithSimilarity.slice(0, Math.max(limit, 50)); // Return more for frontend AI to pick from
+    const recommendations = [];
+
+    for (let i = 0; i < topMovies.length; i++) {
+      const movie = topMovies[i];
+      
+      recommendations.push({
+        rank: i + 1,
+        movie: {
+          id: movie.tmdb_id?.toString() || movie.id?.toString() || `tmdb-${i}`,
+          title: movie.title,
+          year: movie.year?.toString() || 'Unknown',
+          rating: movie.vote_average ? `${movie.vote_average.toFixed(1)}/10` : 'Not Rated',
+          overview: movie.overview || 'No overview available',
+          poster: movie.poster,
+          genres: movie.genres || []
+        },
+        similarity: movie.similarity,
+        analysisMethod: movie.analysisMethod || 'Algorithmic Analysis'
       });
     }
 
-    // Calculate similarity and get recommendations
-    const recommendations = await getPersonalizedRecommendations(
-      movieName,
-      overview,
-      filteredMovies,
-      limit
-    );
+    const totalTime = Date.now() - startTime;
+    console.log(`✅ AI recommendations generated in ${totalTime}ms`);
 
     // Prepare response
     const response = {
@@ -176,104 +221,44 @@ router.post('/ai-recommender', async (req, res) => {
         rating: rating || 'Not Rated',
         overview: overview,
         poster: null,
-        source: 'Database'
+        source: 'TMDB'
       },
       recommendations: recommendations,
       metadata: {
-        analysisTime: '1.2s',
+        analysisTime: `${totalTime}ms`,
         totalRecommendations: recommendations.length,
-        aiModel: 'Hybrid AI Engine (Database + TMDB)',
+        aiModel: 'Advanced Algorithmic Analysis (Frontend Grok Enhanced)',
+        quotaStatus: 'Optimized',
         filtersApplied: getAppliedFiltersSummary(customization),
-        originalDatasetSize: allMovies.length,
-        filteredDatasetSize: filteredMovies.length,
+        candidateMoviesFound: candidateMovies.length,
+        filteredMoviesAnalyzed: moviesWithSimilarity.length,
+        enhancedFeatures: [
+          'Advanced algorithmic plot analysis',
+          'Keyword and theme matching',
+          'Structural similarity analysis',
+          'Enhanced TMDB integration',
+          'Frontend Grok AI enhancement'
+        ],
         timestamp: new Date().toISOString()
       }
     };
 
-    res.json(response);
+    clearTimeout(timeoutId);
+    if (!res.headersSent && !isTimedOut) {
+      res.json(response);
+    }
 
   } catch (error) {
-    console.error('AI Recommender error:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Internal server error while generating recommendations'
-    });
+    clearTimeout(timeoutId);
+    console.error('❌ AI Recommender error:', error);
+    if (!res.headersSent && !isTimedOut) {
+      res.status(500).json({
+        success: false,
+        error: 'Internal server error while generating AI recommendations'
+      });
+    }
   }
 });
-
-// Helper function to get personalized recommendations
-async function getPersonalizedRecommendations(movieName, overview, filteredMovies, limit) {
-  const recommendations = [];
-
-  // Sort movies by relevance (you can implement more sophisticated AI logic here)
-  const scoredMovies = filteredMovies.map(movie => ({
-    ...movie,
-    similarity: calculateSimilarity(overview, movie.overview || ''),
-    relevanceScore: calculateRelevanceScore(movie)
-  }));
-
-  // Sort by similarity and relevance
-  scoredMovies.sort((a, b) => {
-    const scoreA = (a.similarity * 0.7) + (a.relevanceScore * 0.3);
-    const scoreB = (b.similarity * 0.7) + (b.relevanceScore * 0.3);
-    return scoreB - scoreA;
-  });
-
-  // Take top recommendations
-  const topMovies = scoredMovies.slice(0, limit);
-
-  // Format recommendations
-  for (let i = 0; i < topMovies.length; i++) {
-    const movie = topMovies[i];
-    
-    recommendations.push({
-      rank: i + 1,
-      movie: {
-        id: movie.id || movie._id?.toString() || `movie-${i}-${Date.now()}`,
-        title: movie.title,
-        year: movie.year?.toString() || 'Unknown',
-        rating: movie.mpaa_rating || 'Not Rated',
-        overview: movie.overview || '',
-        poster: movie.poster || null,
-        genres: movie.genres || []
-      },
-      similarity: Math.min(0.95, movie.similarity),
-      reasons: generateRecommendationReasons(movie, overview),
-      analysisMethod: 'Hybrid AI Analysis (Database + TMDB) + User Preferences'
-    });
-  }
-
-  return recommendations;
-}
-
-// Helper function to calculate relevance score
-function calculateRelevanceScore(movie) {
-  let score = 0;
-  
-  // Higher score for better rated movies
-  if (movie.vote_average) {
-    score += (movie.vote_average / 10) * 0.3;
-  }
-  
-  // Higher score for more popular movies (but not too much)
-  if (movie.popularity) {
-    score += Math.min(0.3, movie.popularity / 100);
-  }
-  
-  // Bonus for recent movies
-  const currentYear = new Date().getFullYear();
-  const movieYear = movie.year || 2000;
-  if (currentYear - movieYear <= 5) {
-    score += 0.1;
-  }
-  
-  // Bonus for movies with good overview
-  if (movie.overview && movie.overview.length > 100) {
-    score += 0.1;
-  }
-  
-  return Math.min(1.0, score);
-}
 
 // Helper function to get applied filters summary
 function getAppliedFiltersSummary(customization) {
