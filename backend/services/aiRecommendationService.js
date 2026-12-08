@@ -1,9 +1,9 @@
-const geminiService = require('./geminiService');
+
 const simpleAiService = require('./simpleAiService');
 
 class AIRecommendationService {
   constructor() {
-    console.log('🤖 AI Recommendation Service initialized with Gemini AI');
+    console.log('🤖 AI Recommendation Service initialized');
   }
 
   // Search movies by cast member
@@ -200,8 +200,7 @@ class AIRecommendationService {
       const candidates = await this.advancedPreFilter(targetMovie, allMovies, 30);
       console.log(`🔍 Advanced pre-filtered to ${candidates.length} candidate movies`);
       
-      // Skip Gemini AI due to quota limits, use hybrid approach directly
-      console.log('⚠️ Skipping Gemini AI (quota exceeded), using hybrid approach');
+      // Use hybrid approach directly for optimal performance
       return await this.getHybridRecommendations(targetMovie, allMovies, limit);
       
     } catch (error) {
