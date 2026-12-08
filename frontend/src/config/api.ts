@@ -9,6 +9,8 @@ export const API_ENDPOINTS = {
     browse: '/movies/browse',
     trending: '/movies/trending',
     popular: '/movies/popular',
+    recent: '/movies/recent',
+    upcoming: '/movies/upcoming',
     random: '/movies/random',
     suggestions: '/movies/suggestions',
     detail: (id: string) => `/movies/${id}`,

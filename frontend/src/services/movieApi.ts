@@ -20,8 +20,7 @@ class MovieApiService {
 
       if (!response.ok) {
         let errorMessage = `API Error: ${response.status} ${response.statusText}`;
-        
-        // Try to get error details from response
+
         try {
           const errorData = await response.json();
           if (errorData.error) {
@@ -31,10 +30,9 @@ class MovieApiService {
             errorMessage = errorData.message;
           }
         } catch (parseError) {
-          // If response is not JSON (like HTML error page), use status text
           errorMessage = `Server error (${response.status}): ${response.statusText}`;
         }
-        
+
         throw new Error(errorMessage);
       }
 
@@ -52,7 +50,7 @@ class MovieApiService {
   // Search movies with filters
   async searchMovies(filters: SearchFilters, page = 1, limit = 20): Promise<SearchResponse> {
     const params = new URLSearchParams();
-    
+
     if (filters.query) params.append('q', filters.query);
     if (filters.genres?.length) params.append('genres', filters.genres.join(','));
     if (filters.yearFrom) params.append('yearFrom', filters.yearFrom.toString());
@@ -76,7 +74,7 @@ class MovieApiService {
     sortOrder: 'asc' | 'desc' = 'desc'
   ): Promise<PaginatedResponse<Movie>> {
     const params = new URLSearchParams();
-    
+
     if (criteria.genre) params.append('genre', criteria.genre.toString());
     if (criteria.year) params.append('year', criteria.year.toString());
     if (criteria.language) params.append('language', criteria.language);
@@ -90,7 +88,7 @@ class MovieApiService {
 
   // Get trending movies (enhanced with TMDB and region support)
   async getTrendingMovies(limit = 20, region: 'all' | 'indian' | 'foreign' = 'all'): Promise<Movie[]> {
-    const params = new URLSearchParams({ 
+    const params = new URLSearchParams({
       limit: limit.toString(),
       region: region
     });
@@ -100,7 +98,7 @@ class MovieApiService {
 
   // Get popular movies from TMDB with region support
   async getPopularMovies(limit = 20, region: 'all' | 'indian' | 'foreign' = 'all'): Promise<Movie[]> {
-    const params = new URLSearchParams({ 
+    const params = new URLSearchParams({
       limit: limit.toString(),
       region: region
     });
@@ -108,11 +106,31 @@ class MovieApiService {
     return response.data || [];
   }
 
+  // Get recent releases (Now Playing)
+  async getRecentMovies(limit = 20, region: 'all' | 'indian' | 'foreign' = 'all'): Promise<Movie[]> {
+    const params = new URLSearchParams({
+      limit: limit.toString(),
+      region: region
+    });
+    const response = await this.request<{ success: boolean; data: Movie[] }>(`${API_ENDPOINTS.movies.recent}?${params}`);
+    return response.data || [];
+  }
+
+  // Get upcoming movies (Creating Buzz)
+  async getUpcomingMovies(limit = 20, region: 'all' | 'indian' | 'foreign' = 'all'): Promise<Movie[]> {
+    const params = new URLSearchParams({
+      limit: limit.toString(),
+      region: region
+    });
+    const response = await this.request<{ success: boolean; data: Movie[] }>(`${API_ENDPOINTS.movies.upcoming}?${params}`);
+    return response.data || [];
+  }
+
   // Get trending movies from TMDB only
   async getTrendingFromTMDB(limit = 20, timeWindow = 'week'): Promise<Movie[]> {
-    const params = new URLSearchParams({ 
+    const params = new URLSearchParams({
       limit: limit.toString(),
-      time_window: timeWindow 
+      time_window: timeWindow
     });
     const response = await this.request<{ success: boolean; data: Movie[] }>(`/movies/trending-tmdb?${params}`);
     return response.data || [];
@@ -124,7 +142,7 @@ class MovieApiService {
     filters?: { genres?: number[]; yearFrom?: number; yearTo?: number; ratingMin?: number }
   ): Promise<Movie[]> {
     const params = new URLSearchParams({ count: count.toString() });
-    
+
     if (filters?.genres?.length) params.append('genres', filters.genres.join(','));
     if (filters?.yearFrom) params.append('yearFrom', filters.yearFrom.toString());
     if (filters?.yearTo) params.append('yearTo', filters.yearTo.toString());
@@ -161,12 +179,12 @@ class MovieApiService {
   // Get movie suggestions for autocomplete
   async getMovieSuggestions(query: string, limit = 8): Promise<Movie[]> {
     if (!query || query.trim().length < 2) return [];
-    
-    const params = new URLSearchParams({ 
-      q: query.trim(), 
-      limit: limit.toString() 
+
+    const params = new URLSearchParams({
+      q: query.trim(),
+      limit: limit.toString()
     });
-    
+
     const response = await this.request<{ success: boolean; data: Movie[] }>(`${API_ENDPOINTS.movies.suggestions}?${params}`);
     return response.data || [];
   }
@@ -193,7 +211,7 @@ class MovieApiService {
     const params = new URLSearchParams();
     params.append('page', page.toString());
     params.append('limit', limit.toString());
-    
+
     if (filters?.genre) params.append('genre', filters.genre.toString());
     if (filters?.year) params.append('year', filters.year.toString());
     if (filters?.sortBy) params.append('sortBy', filters.sortBy);
@@ -228,7 +246,6 @@ class MovieApiService {
     options: any = {}
   ): Promise<any> {
     if (region === 'all') {
-      // Use existing methods for all movies
       switch (method) {
         case 'trending':
           return this.getTrendingMovies(options.limit);
@@ -240,7 +257,6 @@ class MovieApiService {
           throw new Error('Invalid method');
       }
     } else {
-      // Use region-specific methods
       switch (method) {
         case 'trending':
           return this.getTrendingMoviesByRegion(region, options.limit);
