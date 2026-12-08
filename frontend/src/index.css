@@ -2,70 +2,52 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Netflix-inspired Movie Platform Design System */
+/* 
+  THE AETHER NOIR v1 
+  Aesthetic: Atomic Contrast x Editorial Minimalism
+*/
 
 @layer base {
   :root {
-    /* Netflix Dark Theme - Default */
-    --background: 0 0% 5%;
-    --foreground: 0 0% 95%;
+    --background: 240 10% 2%;
+    --foreground: 0 0% 98%;
 
-    --card: 0 0% 8%;
-    --card-foreground: 0 0% 95%;
+    --card: 240 10% 4%;
+    --card-foreground: 0 0% 98%;
 
-    --popover: 0 0% 10%;
-    --popover-foreground: 0 0% 95%;
+    --popover: 240 10% 2%;
+    --popover-foreground: 0 0% 98%;
 
-    /* Netflix Red Accent */
-    --primary: 357 92% 47%;
+    /* Atomic Red */
+    --primary: 0 100% 62%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 0 0% 14%;
-    --secondary-foreground: 0 0% 95%;
+    --secondary: 240 5% 7%;
+    --secondary-foreground: 0 0% 98%;
 
-    --muted: 0 0% 15%;
-    --muted-foreground: 0 0% 60%;
+    --muted: 240 4% 12%;
+    --muted-foreground: 240 5% 65%;
 
-    --accent: 357 92% 47%;
+    --accent: 0 100% 62%;
     --accent-foreground: 0 0% 100%;
 
     --destructive: 0 84% 60%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive-foreground: 0 0% 98%;
 
-    --border: 0 0% 18%;
-    --input: 0 0% 18%;
-    --ring: 357 92% 47%;
+    --border: 240 5% 15%;
+    --input: 240 5% 15%;
+    --ring: 0 100% 62%;
 
-    --radius: 0.5rem;
+    --radius: 0px;
 
-    /* Custom Movie Platform Tokens */
-    --surface-elevated: 0 0% 12%;
-    --surface-overlay: 0 0% 0% / 0.8;
-    --gradient-fade: linear-gradient(to right, hsl(0 0% 5%) 0%, transparent 100%);
-    --gradient-fade-bottom: linear-gradient(to top, hsl(0 0% 5%) 0%, transparent 100%);
-    --shadow-glow: 0 0 20px hsl(357 92% 47% / 0.3);
-
-    /* Rating Colors */
-    --rating-high: 120 60% 50%;
-    --rating-medium: 45 100% 50%;
-    --rating-low: 0 70% 50%;
-
-    /* Genre Chips */
-    --chip: 0 0% 20%;
-    --chip-foreground: 0 0% 90%;
-    --chip-hover: 0 0% 25%;
+    /* Aether Glows */
+    --glow-atomic: hsla(0, 100%, 62%, 0.3);
+    --glow-subtle: hsla(0, 0%, 100%, 0.03);
   }
 
-  .dark {
-    /* Same as root - always dark mode */
-    --background: 0 0% 5%;
-    --foreground: 0 0% 95%;
-  }
-}
-
-@layer base {
   * {
-    @apply border-border;
+    @apply border-border selection:bg-primary/20 selection:text-white;
+    box-sizing: border-box;
   }
 
   html {
@@ -74,170 +56,163 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Inter', system-ui, sans-serif;
+    letter-spacing: -0.01em;
   }
 
-  /* Custom Scrollbar */
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: 'Staatliches', sans-serif;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 0.9;
+  }
+
+  .font-accent {
+    font-family: 'Syne', sans-serif;
+  }
+
+  /* Professional Scrollbar */
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 4px;
   }
 
   ::-webkit-scrollbar-track {
-    background: hsl(var(--background));
+    @apply bg-background;
   }
 
   ::-webkit-scrollbar-thumb {
-    background: hsl(var(--muted));
-    border-radius: 4px;
-  }
-
-  ::-webkit-scrollbar-thumb:hover {
-    background: hsl(var(--muted-foreground));
+    @apply bg-white/10 hover:bg-primary/40 transition-colors;
   }
 }
 
 @layer components {
-  /* Hero Gradient Overlays */
-  .hero-gradient {
-    background: linear-gradient(
-      to right,
-      hsl(var(--background)) 0%,
-      hsl(var(--background) / 0.8) 20%,
-      transparent 50%
-    );
+
+  /* High-Voltage Button */
+  .btn-aether {
+    @apply relative inline-flex items-center justify-center px-10 py-4 text-sm font-black uppercase tracking-[0.3em] transition-all duration-300;
+    background: white;
+    color: black;
+    border: 1px solid white;
   }
 
-  .hero-gradient-bottom {
-    background: linear-gradient(
-      to top,
-      hsl(var(--background)) 0%,
-      hsl(var(--background) / 0.5) 30%,
-      transparent 100%
-    );
+  .btn-aether:hover {
+    background: transparent;
+    color: white;
+    box-shadow: 0 0 30px var(--glow-atomic);
   }
 
-  /* Carousel Fade Edges */
-  .carousel-fade-left {
-    background: linear-gradient(to right, hsl(var(--background)), transparent);
+  .btn-aether-primary {
+    @apply relative inline-flex items-center justify-center px-10 py-4 text-sm font-black uppercase tracking-[0.3em] transition-all duration-300 bg-primary text-white border border-primary;
   }
 
-  .carousel-fade-right {
-    background: linear-gradient(to left, hsl(var(--background)), transparent);
+  .btn-aether-primary:hover {
+    @apply bg-primary/80 border-primary/80;
+    box-shadow: 0 0 40px var(--glow-atomic);
+    transform: translateY(-2px);
   }
 
-  /* Movie Card Hover Effect */
-  .movie-card {
-    @apply relative overflow-visible rounded-md transition-all duration-300 ease-out;
+  /* Obsidian Card */
+  .obsidian-card {
+    @apply bg-secondary border border-white/5 transition-all duration-500;
+    position: relative;
+    overflow: hidden;
   }
 
-  .movie-card:hover {
-    @apply z-50;
+  .obsidian-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, transparent 0%, rgba(255, 62, 62, 0.05) 100%);
+    opacity: 0;
+    transition: opacity 0.5s ease;
   }
 
-  .movie-card:hover .movie-card-overlay {
-    @apply opacity-100;
+  .obsidian-card:hover::after {
+    opacity: 1;
   }
 
-  .movie-card-overlay {
-    @apply absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent opacity-0 transition-opacity duration-300;
+  /* Aether Dropdown */
+  .aether-dropdown {
+    @apply bg-secondary border border-white/20 z-50 overflow-hidden;
+    box-shadow: 0 40px 80px rgba(0, 0, 0, 0.9);
+    backdrop-blur: 40px;
   }
 
-  /* Rating Badge Colors */
-  .rating-high {
-    @apply bg-green-500/20 text-green-400 border-green-500/30;
+  /* Command Input */
+  .command-input {
+    @apply w-full bg-white/5 border border-white/10 px-8 py-5 text-2xl font-bold uppercase tracking-tight focus:border-primary focus:ring-0 transition-all duration-300 placeholder:text-white/20;
+    font-family: 'Staatliches', sans-serif;
   }
 
-  .rating-medium {
-    @apply bg-yellow-500/20 text-yellow-400 border-yellow-500/30;
+  /* Film Grain Overlay */
+  .aether-grain {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-image: url("https://grainy-gradients.vercel.app/noise.svg");
+    opacity: 0.02;
+    pointer-events: none;
+    z-index: 9999;
+    mix-blend-mode: overlay;
+  }
+}
+
+@layer utilities {
+  .text-atomic {
+    @apply text-primary;
+    text-shadow: 0 0 20px hsla(0, 100%, 62%, 0.3);
   }
 
-  .rating-low {
-    @apply bg-red-500/20 text-red-400 border-red-500/30;
+  .bg-mesh-dark {
+    background-color: #050505;
+    background-image:
+      radial-gradient(at 0% 0%, rgba(255, 62, 62, 0.03) 0px, transparent 50%),
+      radial-gradient(at 100% 100%, rgba(0, 240, 255, 0.02) 0px, transparent 50%);
   }
 
-  /* Skeleton Loading Animation */
-  .skeleton {
-    @apply animate-pulse bg-muted rounded;
+  .border-atomic {
+    @apply border-primary/30;
   }
 
-  /* Glass Effect */
-  .glass {
-    @apply bg-white/5 backdrop-blur-md border border-white/10;
+  .animate-reveal {
+    animation: reveal 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
 
-  /* Genre Chip */
-  .genre-chip {
-    @apply px-3 py-1.5 rounded-full text-sm font-medium transition-colors;
-    @apply bg-secondary text-secondary-foreground hover:bg-secondary/80;
-  }
-
-  /* Fade-in Animation */
-  .animate-fade-in {
-    animation: fadeIn 0.2s ease-out;
-  }
-
-  @keyframes fadeIn {
+  @keyframes reveal {
     from {
       opacity: 0;
-      transform: translateY(-10px);
+      transform: translateY(20px);
     }
+
     to {
       opacity: 1;
       transform: translateY(0);
     }
   }
 
-  /* Focus Ring */
-  .focus-ring {
-    @apply focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background;
-  }
-}
-
-@layer utilities {
-  /* Text Gradient */
-  .text-gradient {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-primary to-red-400;
+  .stagger-1 {
+    animation-delay: 0.1s;
   }
 
-  /* Line Clamp */
-  .line-clamp-1 {
-    display: -webkit-box;
-    -webkit-line-clamp: 1;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+  .stagger-2 {
+    animation-delay: 0.2s;
   }
 
-  .line-clamp-2 {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+  .stagger-3 {
+    animation-delay: 0.3s;
   }
 
-  .line-clamp-3 {
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+  .stagger-4 {
+    animation-delay: 0.4s;
   }
 
-  /* Hide Scrollbar */
-  .hide-scrollbar {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-
-  .hide-scrollbar::-webkit-scrollbar {
-    display: none;
-  }
-
-  /* Aspect Ratios */
-  .aspect-poster {
-    aspect-ratio: 2/3;
-  }
-
-  .aspect-backdrop {
-    aspect-ratio: 16/9;
+  .stagger-5 {
+    animation-delay: 0.5s;
   }
 }

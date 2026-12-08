@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Play, Info, Star, Heart, Globe, MapPin } from 'lucide-react';
+import { Play, Info, Star, Heart, Globe, MapPin, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Movie, getGenreNames, formatRating, getRatingClass } from '@/types/movie';
 import { getBackdropUrl } from '@/config/api';
@@ -11,9 +11,10 @@ import { useRegion } from '@/contexts/RegionContext';
 interface HeroBannerProps {
   movie: Movie;
   className?: string;
+  reason?: string;
 }
 
-export function HeroBanner({ movie, className }: HeroBannerProps) {
+export function HeroBanner({ movie, className, reason }: HeroBannerProps) {
   const [imageError, setImageError] = useState(false);
   const { isFavorite, toggleFavorite } = useFavorites();
   const { region } = useRegion();
@@ -92,9 +93,22 @@ export function HeroBanner({ movie, className }: HeroBannerProps) {
           </div>
 
           {/* Overview */}
-          <p className="text-white/90 text-base md:text-lg max-w-2xl mb-6 line-clamp-3">
+          <p className="text-white/90 text-base md:text-lg max-w-2xl mb-6 line-clamp-3 leading-relaxed">
             {movie.overview || 'No description available.'}
           </p>
+
+          {/* AI-Generated Reason (Grok) */}
+          {reason && (
+            <div className="flex items-start gap-3 p-4 rounded-xl bg-primary/15 border border-primary/25 mb-8 max-w-2xl backdrop-blur-sm animate-in fade-in slide-in-from-left-4 duration-700">
+              <Sparkles className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <span className="text-[10px] uppercase tracking-widest font-bold text-primary opacity-80">AI Suggestion</span>
+                <p className="text-sm md:text-base text-white font-medium italic leading-snug">
+                  "{reason}"
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Action Buttons */}
           <div className="flex flex-wrap gap-3">

@@ -9,6 +9,8 @@ interface CustomizationOptions {
   language: string;
   region: string;
   specialPreferences: string;
+  talent: string;
+  remakeStrategy: 'all' | 'no_remakes' | 'prioritize_original';
 }
 
 interface RecommendationFiltersProps {
@@ -28,7 +30,7 @@ const filterOptions = {
     { value: 'romantic', label: 'Romantic & Heartwarming' },
     { value: 'adventurous', label: 'Adventurous & Exciting' }
   ],
-  
+
   eras: [
     { value: '', label: 'Any era' },
     { value: 'classic', label: 'Classic Cinema (1930-1979)' },
@@ -37,7 +39,7 @@ const filterOptions = {
     { value: 'contemporary', label: 'Contemporary (2010-2019)' },
     { value: 'recent', label: 'Latest Releases (2020+)' }
   ],
-  
+
   contentRatings: [
     { value: '', label: 'Any rating' },
     { value: 'family', label: 'Family Friendly (G, PG)' },
@@ -45,7 +47,7 @@ const filterOptions = {
     { value: 'mature', label: 'Mature Audiences (R)' },
     { value: 'adult', label: 'Adult Content (NC-17)' }
   ],
-  
+
   discoveryStyles: [
     { value: '', label: 'Balanced Mix' },
     { value: 'mainstream', label: 'Popular Blockbusters' },
@@ -53,7 +55,7 @@ const filterOptions = {
     { value: 'critically_acclaimed', label: 'Critically Acclaimed' },
     { value: 'cult_classics', label: 'Cult Classics' }
   ],
-  
+
   languages: [
     { value: '', label: 'Any Language' },
     { value: 'english', label: 'English' },
@@ -74,7 +76,7 @@ const filterOptions = {
     { value: 'danish', label: 'Danish' },
     { value: 'other', label: 'Other Languages' }
   ],
-  
+
   regions: [
     { value: '', label: 'Any Region' },
     { value: 'north_america', label: 'North America (US/Canada)' },
@@ -96,15 +98,21 @@ const filterOptions = {
     { value: 'bollywood', label: 'Bollywood' },
     { value: 'nordic', label: 'Nordic Countries' },
     { value: 'eastern_europe', label: 'Eastern Europe' }
+  ],
+
+  remakeStrategies: [
+    { value: 'all', label: 'Include All (Remakes & Originals)' },
+    { value: 'no_remakes', label: 'Exclude Remakes (Originals Only)' },
+    { value: 'prioritize_original', label: 'Prioritize Original (Deep Lineage)' }
   ]
 };
 
-export function RecommendationFilters({ 
-  customization, 
-  onCustomizationChange, 
-  className 
+export function RecommendationFilters({
+  customization,
+  onCustomizationChange,
+  className
 }: RecommendationFiltersProps) {
-  
+
   const updateCustomization = (key: keyof CustomizationOptions, value: string) => {
     onCustomizationChange({
       ...customization,
@@ -120,7 +128,9 @@ export function RecommendationFilters({
       popularity: '',
       language: '',
       region: '',
-      specialPreferences: ''
+      specialPreferences: '',
+      talent: '',
+      remakeStrategy: 'all'
     });
   };
 
@@ -248,6 +258,38 @@ export function RecommendationFilters({
             ))}
           </select>
         </div>
+
+        {/* Talent (Actor/Director) */}
+        <div className="space-y-2">
+          <label className="block text-sm font-semibold text-foreground">
+            Actors / Directors
+          </label>
+          <input
+            type="text"
+            value={customization.talent}
+            onChange={(e) => updateCustomization('talent', e.target.value)}
+            placeholder="e.g. Nolan, DiCaprio"
+            className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors text-sm"
+          />
+        </div>
+
+        {/* Remake Strategy */}
+        <div className="space-y-2">
+          <label className="block text-sm font-semibold text-foreground">
+            Remake Preference
+          </label>
+          <select
+            value={customization.remakeStrategy}
+            onChange={(e) => updateCustomization('remakeStrategy', e.target.value as any)}
+            className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors text-sm"
+          >
+            {filterOptions.remakeStrategies.map(option => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* Special Preferences */}
@@ -300,6 +342,16 @@ export function RecommendationFilters({
             {customization.region && (
               <span className="px-2 py-1 bg-primary/10 text-primary text-xs rounded-full">
                 Region: {filterOptions.regions.find(r => r.value === customization.region)?.label}
+              </span>
+            )}
+            {customization.talent && (
+              <span className="px-2 py-1 bg-primary/10 text-primary text-xs rounded-full">
+                Talent: {customization.talent}
+              </span>
+            )}
+            {customization.remakeStrategy !== 'all' && (
+              <span className="px-2 py-1 bg-primary/10 text-primary text-xs rounded-full">
+                Remakes: {filterOptions.remakeStrategies.find(s => s.value === customization.remakeStrategy)?.label}
               </span>
             )}
             {customization.specialPreferences && (
