@@ -11,21 +11,39 @@ import { FadeIn, SlideUp } from "@/components/ui/page-transition";
 import { Movie } from "@/types/movie";
 import { useRegion } from "@/contexts/RegionContext";
 import { movieApi } from "@/services/movieApi";
+import { grokClient } from "@/services/grokClient";
 import {
   useTrendingMovies,
   usePopularMovies,
-  useBrowseMovies,
   useMoviesByGenre,
+  useRecentMovies,
+  useUpcomingMovies,
 } from "@/hooks/useMovies";
 
 export default function Home() {
   const [featuredMovie, setFeaturedMovie] = useState<Movie | null>(null);
+  const [featuredReason, setFeaturedReason] = useState<string>('');
   const [previousRegion, setPreviousRegion] = useState<string>('');
   const [showContent, setShowContent] = useState(true);
   const [stats, setStats] = useState<{
     topRatedMovie: { title: string; rating: number; year: number } | null;
   } | null>(null);
   const { region } = useRegion();
+
+  // Fetch Grok reason for the featured movie
+  useEffect(() => {
+    const fetchReason = async () => {
+      if (featuredMovie?.movie_name) {
+        try {
+          const reason = await grokClient.getReason(featuredMovie.movie_name);
+          setFeaturedReason(reason);
+        } catch (err) {
+          console.warn('Failed to fetch Grok reason:', err);
+        }
+      }
+    };
+    fetchReason();
+  }, [featuredMovie]);
 
   // Memoize region change detection for performance
   const isRegionChanging = useMemo(() => {
@@ -50,7 +68,8 @@ export default function Home() {
     if (isRegionChanging) {
       setShowContent(false);
       setFeaturedMovie(null);
-      
+      setFeaturedReason('');
+
       // Use requestAnimationFrame for smooth transitions
       const animationFrame = requestAnimationFrame(() => {
         const timer = setTimeout(() => {
@@ -58,7 +77,7 @@ export default function Home() {
         }, 200);
         return () => clearTimeout(timer);
       });
-      
+
       return () => cancelAnimationFrame(animationFrame);
     }
     setPreviousRegion(region);
@@ -77,6 +96,38 @@ export default function Home() {
     loading: popularLoading,
     error: popularError,
   } = usePopularMovies(15, region);
+
+  // Fetch now playing and upcoming
+  const {
+    movies: recentMovies,
+    loading: recentLoading,
+  } = useRecentMovies(15, region);
+
+  const {
+    movies: upcomingMovies,
+    loading: upcomingLoading,
+  } = useUpcomingMovies(15, region);
+
+  // Additional trending and upcoming for 'All' region
+  const {
+    movies: indianTrending,
+    loading: indianTrendingLoading,
+  } = useTrendingMovies(15, 'indian');
+
+  const {
+    movies: foreignTrending,
+    loading: foreignTrendingLoading,
+  } = useTrendingMovies(15, 'foreign');
+
+  const {
+    movies: indianUpcoming,
+    loading: indianUpcomingLoading,
+  } = useUpcomingMovies(15, 'indian');
+
+  const {
+    movies: foreignUpcoming,
+    loading: foreignUpcomingLoading,
+  } = useUpcomingMovies(15, 'foreign');
 
   // Try genre-specific queries with the most popular TMDB genres
   const {
@@ -100,16 +151,13 @@ export default function Home() {
     error: actionError,
   } = useMoviesByGenre(28, { limit: 15, region }); // Action
 
-  // Fallback to general browse queries
-  // (Removed - now using dedicated popular movies hook)
-
   // Set featured movie from trending based on region
   useEffect(() => {
     if (trendingMovies.length > 0) {
       // Always update featured movie when trending movies change (including region changes)
       setFeaturedMovie(trendingMovies[0]);
     }
-  }, [trendingMovies, region]); // Added region dependency
+  }, [trendingMovies, region]);
 
   const hasAnyError =
     trendingError ||
@@ -140,7 +188,7 @@ export default function Home() {
         {(isLoading && !featuredMovie) || (trendingLoading && !featuredMovie) ? (
           <HeroBannerSkeleton />
         ) : featuredMovie ? (
-          <HeroBanner movie={featuredMovie} />
+          <HeroBanner movie={featuredMovie} reason={featuredReason} />
         ) : (
           <HeroBannerSkeleton />
         )}
@@ -152,7 +200,7 @@ export default function Home() {
           {/* Region-specific welcome message */}
           {region !== 'all' && (
             <section className="px-4 md:px-8 lg:px-12">
-              
+
             </section>
           )}
 
@@ -196,6 +244,68 @@ export default function Home() {
                   movies={trendingMovies}
                   isLoading={trendingLoading}
                   seeAllLink="/search?sortBy=popularity"
+                />
+              </FadeIn>
+
+              {/* Show refined trending for Indian and Foreign when in 'All' view */}
+              {region === 'all' && (
+                <>
+                  <FadeIn show={showContent} delay={120}>
+                    <MovieCarousel
+                      title="Hot Topics - Indian Cinema"
+                      movies={indianTrending}
+                      isLoading={indianTrendingLoading}
+                      seeAllLink="/search?region=indian&sortBy=popularity"
+                    />
+                  </FadeIn>
+                  <FadeIn show={showContent} delay={140}>
+                    <MovieCarousel
+                      title="Hot Topics - Foreign Cinema"
+                      movies={foreignTrending}
+                      isLoading={foreignTrendingLoading}
+                      seeAllLink="/search?region=foreign&sortBy=popularity"
+                    />
+                  </FadeIn>
+                </>
+              )}
+
+              <FadeIn show={showContent} delay={160}>
+                <MovieCarousel
+                  title={getRegionTitle("Upcoming Releases")}
+                  movies={upcomingMovies}
+                  isLoading={upcomingLoading}
+                  seeAllLink="/browse?sortBy=release_date"
+                />
+              </FadeIn>
+
+              {/* Show refined upcoming for Indian and Foreign when in 'All' view */}
+              {region === 'all' && (
+                <>
+                  <FadeIn show={showContent} delay={170}>
+                    <MovieCarousel
+                      title="Coming Soon - Indian Cinema"
+                      movies={indianUpcoming}
+                      isLoading={indianUpcomingLoading}
+                      seeAllLink="/search?region=indian&sortBy=release_date"
+                    />
+                  </FadeIn>
+                  <FadeIn show={showContent} delay={175}>
+                    <MovieCarousel
+                      title="Coming Soon - Foreign Cinema"
+                      movies={foreignUpcoming}
+                      isLoading={foreignUpcomingLoading}
+                      seeAllLink="/search?region=foreign&sortBy=release_date"
+                    />
+                  </FadeIn>
+                </>
+              )}
+
+              <FadeIn show={showContent} delay={180}>
+                <MovieCarousel
+                  title={getRegionTitle("New Releases")}
+                  movies={recentMovies}
+                  isLoading={recentLoading}
+                  seeAllLink="/browse?sortBy=release_date"
                 />
               </FadeIn>
 
@@ -261,9 +371,9 @@ export default function Home() {
                     Find Similar Movies
                   </h2>
                   <p className="text-muted-foreground mb-6">
-                    Use our AI to discover movies with similar plots, themes, and storytelling. 
-                    Search for a movie you love and get intelligent recommendations based on {region === 'all' ? 'our vast database' : 
-                    region === 'indian' ? 'Indian cinema' : 'foreign cinema'}.
+                    Use our AI to discover movies with similar plots, themes, and storytelling.
+                    Search for a movie you love and get intelligent recommendations based on {region === 'all' ? 'our vast database' :
+                      region === 'indian' ? 'Indian cinema' : 'foreign cinema'}.
                   </p>
                   <Button asChild size="lg">
                     <Link to="/ai-recommender">

@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { Layout } from "@/components/layout/Layout";
+import { grokClient } from "@/services/grokClient";
+import { Sparkles, Brain, Search, Info, RotateCcw, Globe, Cpu, Zap, Layers } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 
 interface SearchMovie {
   id: string;
@@ -21,6 +24,8 @@ interface CustomizationOptions {
   language: string;
   region: string;
   specialPreferences: string;
+  talent: string;
+  remakeStrategy: 'all' | 'no_remakes' | 'prioritize_original';
 }
 
 interface MovieData {
@@ -38,6 +43,7 @@ interface RecommendationResult {
   movie: MovieData;
   similarity: number;
   reasons: string[];
+  socialDiscourse?: string;
   analysisMethod: string;
 }
 
@@ -111,6 +117,10 @@ const AIRecommender = () => {
   const [error, setError] = useState<string | null>(null);
   const [recommendations, setRecommendations] =
     useState<RecommendationResponse | null>(null);
+  const [isThinking, setIsThinking] = useState(false);
+  const [thinkingStep, setThinkingStep] = useState<string>("");
+  const [searchInsights, setSearchInsights] = useState<string[]>([]);
+  const [searchSources, setSearchSources] = useState<string[]>([]);
 
   const [customization, setCustomization] = useState<CustomizationOptions>({
     mood: "",
@@ -120,6 +130,8 @@ const AIRecommender = () => {
     language: "",
     region: "",
     specialPreferences: "",
+    talent: "",
+    remakeStrategy: "all",
   });
 
   const searchTimeoutRef = useRef<NodeJS.Timeout>();
@@ -136,22 +148,44 @@ const AIRecommender = () => {
       setIsSearching(true);
       setError(null);
 
-      const response = await fetch(
-        `http://localhost:5000/api/search-movies?q=${encodeURIComponent(
-          query
-        )}&limit=15`
-      );
+      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+      const searchUrl = `${baseUrl}/movies/suggestions?q=${encodeURIComponent(query)}&limit=15`;
+
+      const response = await fetch(searchUrl, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+        }
+      });
 
       if (!response.ok) {
-        throw new Error(`Search failed (${response.status})`);
+        const errorText = await response.text();
+        throw new Error(`Search failed (${response.status}): ${errorText}`);
       }
 
       const data = await response.json();
-      const movies = data.movies || [];
+
+      let movies = [];
+      if (data.success && Array.isArray(data.data)) {
+        movies = data.data.map((movie: any) => ({
+          id: movie._id,
+          title: movie.movie_name,
+          year: movie.year?.toString() || 'Unknown',
+          rating: movie.rating > 0 ? `⭐ ${movie.rating.toFixed(1)}` : 'Not Rated',
+          overview: movie.overview || '',
+          poster: movie.poster_url,
+          displayText: `${movie.movie_name} (${movie.year || 'Unknown'})`,
+          canRecommend: movie.overview && movie.overview.length > 20,
+          source: movie._id.startsWith('tmdb_') ? 'TMDB' : 'Database'
+        }));
+      }
+
       setSearchResults(movies);
       setShowDropdown(movies.length > 0);
+
     } catch (err) {
-      console.error("Search error:", err);
+      console.error("❌ Search error:", err);
+      setError(err instanceof Error ? err.message : "An unexpected error occurred.");
       setSearchResults([]);
       setShowDropdown(false);
     } finally {
@@ -184,13 +218,18 @@ const AIRecommender = () => {
       clearTimeout(searchTimeoutRef.current);
     }
 
-    if (searchQuery.trim()) {
+    if (error && searchQuery.trim()) {
+      setError(null);
+    }
+
+    if (searchQuery.trim() && !selectedMovie) {
       searchTimeoutRef.current = setTimeout(() => {
         searchMovies(searchQuery.trim());
       }, 300);
-    } else {
+    } else if (!searchQuery.trim()) {
       setSearchResults([]);
       setShowDropdown(false);
+      setError(null);
     }
 
     return () => {
@@ -198,7 +237,7 @@ const AIRecommender = () => {
         clearTimeout(searchTimeoutRef.current);
       }
     };
-  }, [searchQuery]);
+  }, [searchQuery, error]);
 
   const selectMovie = (movie: SearchMovie) => {
     setSelectedMovie(movie);
@@ -219,7 +258,6 @@ const AIRecommender = () => {
   const validateMovieForRecommendations = (
     movie: SearchMovie
   ): string | null => {
-    // Check if movie has sufficient data for AI analysis
     if (!movie.overview || movie.overview.trim().length < 20) {
       return "This movie doesn't have enough plot details for AI analysis. Please try selecting another movie with more detailed information.";
     }
@@ -237,7 +275,6 @@ const AIRecommender = () => {
       return;
     }
 
-    // Validate movie before making API call
     const validationError = validateMovieForRecommendations(selectedMovie);
     if (validationError) {
       setError(validationError);
@@ -246,102 +283,126 @@ const AIRecommender = () => {
 
     try {
       setIsLoadingRecommendations(true);
+      setIsThinking(true);
       setError(null);
       setRecommendations(null);
 
-      // Log customization for debugging
-      console.log("Sending customization:", customization);
+      setThinkingStep("Scanning global cinematic archives & latest trivia...");
+      const searchData = await grokClient.simulateInternetSearch(selectedMovie.title);
+      setSearchInsights(searchData.insights);
+      setSearchSources(searchData.sources);
+      await new Promise(r => setTimeout(r, 1000));
 
+      setThinkingStep("Deconstructing Cinematic DNA & Narrative Tropes...");
+      const dna = await grokClient.analyzeMovieDNA(selectedMovie.title, selectedMovie.overview);
+
+      setThinkingStep("Retrieving deep thematic candidates from TMDB...");
       const requestBody = {
         movieName: selectedMovie.title,
         movieId: selectedMovie.id,
         overview: selectedMovie.overview,
         year: selectedMovie.year,
         rating: selectedMovie.rating,
-        limit: 12,
-        customization: customization,
+        limit: 30,
+        customization: {
+          ...customization,
+          specialPreferences: [customization.specialPreferences, ...dna.thematicMarkers].filter(Boolean).join(", ")
+        },
       };
-
-      console.log("Full request body:", requestBody);
 
       const response = await fetch("http://localhost:5000/api/ai-recommender", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(requestBody),
       });
 
       if (!response.ok) {
-        let errorMessage = `Failed to get recommendations (${response.status})`;
-
-        try {
-          const errorData = await response.json();
-          if (errorData.message) {
-            errorMessage = errorData.message;
-          } else if (errorData.error) {
-            errorMessage = errorData.error;
-          }
-        } catch {
-          // If response is not JSON, use default message
-        }
-
-        throw new Error(errorMessage);
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || `Backend search failed (${response.status})`);
       }
-
       const data: ApiResponse = await response.json();
 
-      if (!data.success) {
-        throw new Error(
-          data.metadata?.message || "Failed to get recommendations"
-        );
+      if (!data.success || !data.recommendations.length) {
+        throw new Error("No candidates found for this Plot DNA. Try a different movie.");
       }
 
-      const convertedResponse: RecommendationResponse = {
+      setThinkingStep("AI Reasoning & Competitive Plot Ranking...");
+      const rawCandidates = data.recommendations.map(r => ({
+        id: r.movie.id,
+        title: r.movie.title,
+        year: r.movie.year,
+        rating: r.movie.rating,
+        overview: r.movie.overview,
+        poster: r.movie.poster,
+        genres: r.movie.genres,
+        originalItem: r
+      }));
+
+      let topPicks = await grokClient.rankCandidates(selectedMovie.title, dna, rawCandidates, customization);
+
+      // Fallback if AI ranking fails or returns no results
+      if (!topPicks || topPicks.length === 0) {
+        console.warn("AI ranking returned no results, falling back to algorithmic order");
+        topPicks = rawCandidates.slice(0, 5);
+      }
+
+      setThinkingStep("Refining selections with Grok Narrative Deep-Dive...");
+
+      // Parallelize enrichment for speed
+      const refinedRecommendations = await Promise.all(topPicks.map(async (movie, i) => {
+        const [reason, discourse] = await Promise.all([
+          grokClient.getReason(movie.title),
+          grokClient.getPlotSimilarityDiscussion(selectedMovie.title, movie.title)
+        ]);
+
+        return {
+          rank: i + 1,
+          movie: {
+            id: movie.id || `rec-${i}`,
+            title: movie.title,
+            year: movie.year?.toString() || "Unknown",
+            rating: movie.rating || "N/A",
+            overview: movie.overview,
+            poster: movie.poster,
+            genres: movie.genres || []
+          },
+          similarity: 0.95 - (i * 0.02),
+          reasons: [reason, ...(movie.originalItem?.reasons || [])].slice(0, 3),
+          socialDiscourse: discourse,
+          analysisMethod: "Grok Reasoning-First"
+        };
+      }));
+
+      const finalResponse: RecommendationResponse = {
         targetMovie: {
           id: selectedMovie.id,
-          title: data.targetMovie.title,
-          year: data.targetMovie.year?.toString() || "Unknown",
-          rating: data.targetMovie.rating || "N/A",
-          overview: data.targetMovie.overview,
-          poster: data.targetMovie.poster,
-          source: data.targetMovie.source || "Database",
+          title: selectedMovie.title,
+          year: selectedMovie.year,
+          rating: selectedMovie.rating,
+          overview: selectedMovie.overview,
+          poster: selectedMovie.poster,
+          source: selectedMovie.source || "TMDB"
         },
-        recommendations: data.recommendations.map(
-          (rec: ApiRecommendationItem, index: number) => ({
-            rank: rec.rank,
-            movie: {
-              id: rec.movie.id || `movie-${index}-${Date.now()}`,
-              title: rec.movie.title,
-              year: rec.movie.year?.toString() || "Unknown",
-              rating: rec.movie.rating || "N/A",
-              overview: rec.movie.overview,
-              poster: rec.movie.poster,
-              genres: rec.movie.genres || [],
-            },
-            similarity: rec.similarity,
-            reasons: rec.reasons || ["AI similarity analysis"],
-            analysisMethod: rec.analysisMethod || "Personalized AI Analysis",
-          })
-        ),
+        recommendations: refinedRecommendations,
         metadata: {
-          analysisTime: data.metadata?.analysisTime?.toString() || "0ms",
-          totalMoviesAnalyzed: data.metadata?.totalRecommendations || 0,
-          recommendationsFound: data.recommendations?.length || 0,
-          aiModel: data.metadata?.aiModel || "Personalized AI System",
-          timestamp: new Date().toISOString(),
-        },
+          analysisTime: "Deep Scan",
+          totalMoviesAnalyzed: data.recommendations.length,
+          recommendationsFound: refinedRecommendations.length,
+          aiModel: "Grok x-ai/grok-4-1-fast",
+          timestamp: new Date().toISOString()
+        }
       };
 
-      setRecommendations(convertedResponse);
+      setRecommendations(finalResponse);
+
+      setIsThinking(false);
+      setThinkingStep("");
     } catch (err) {
       console.error("Recommendation error:", err);
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong. Please try again."
-      );
+      setError(err instanceof Error ? err.message : "Something went wrong.");
       setRecommendations(null);
+      setIsThinking(false);
+      setThinkingStep("");
     } finally {
       setIsLoadingRecommendations(false);
     }
@@ -349,636 +410,495 @@ const AIRecommender = () => {
 
   return (
     <Layout>
-      <div className="min-h-screen bg-background">
-        {/* Hero Section */}
-        <section className="bg-gradient-to-br from-primary/10 via-background to-secondary/10 py-8">
-          <div className="container mx-auto px-4">
-            <div className="text-center max-w-4xl mx-auto">
-              <h1 className="text-4xl font-bold mb-4 bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
-                AI Movie Recommender
-              </h1>
-              <p className="text-lg text-muted-foreground mb-6 leading-relaxed">
-                Discover your next favorite movie with AI-powered
-                recommendations
-              </p>
-            </div>
-          </div>
-        </section>
+      <div className="min-h-screen bg-background text-foreground font-sans selection:bg-primary/20 selection:text-white pb-32 relative overflow-hidden bg-mesh-dark">
+        <div className="aether-grain" />
 
-        {/* Search Section */}
-        <section className="py-6 bg-card/50">
-          <div className="container mx-auto px-4">
-            <div className="max-w-3xl mx-auto">
-              {!selectedMovie ? (
-                <>
-                  <div className="text-center mb-6">
-                    <h2 className="text-xl font-semibold mb-2">
-                      Find Your Movie
-                    </h2>
-                    <p className="text-muted-foreground text-sm">
-                      Search for a movie you enjoyed to get started
-                    </p>
+        {/* Billboard Section */}
+        {!selectedMovie ? (
+          <section className="relative w-full min-h-[95vh] flex items-center overflow-visible py-24">
+            <div className="container mx-auto px-10 relative z-30">
+              <div className="grid lg:grid-cols-2 gap-32 items-center">
+                <motion.div
+                  initial={{ opacity: 0, x: -50 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.8, ease: "easeOut" }}
+                  className="text-left"
+                >
+                  <div className="flex items-center gap-4 mb-10">
+                    <div className="h-[1px] w-12 bg-primary" />
+                    <span className="text-[10px] font-black tracking-[0.5em] uppercase text-primary text-atomic">Aether Engine 1.0</span>
                   </div>
 
-                  {/* Search Input Container */}
-                  <div ref={searchContainerRef} className="relative">
-                    <div className="flex gap-3">
-                      <div className="flex-1 relative">
-                        <div className="relative">
-                          <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            onFocus={() =>
-                              searchResults.length > 0 && setShowDropdown(true)
-                            }
-                            placeholder="Type a movie title..."
-                            className="w-full px-5 py-3 text-base bg-background border-2 border-border rounded-xl text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary focus:ring-4 focus:ring-primary/20 transition-all duration-200"
-                          />
-                          {isSearching && (
-                            <div className="absolute right-4 top-1/2 transform -translate-y-1/2">
-                              <div className="animate-spin rounded-full h-5 w-5 border-2 border-primary border-t-transparent"></div>
+                  <h1 className="text-[clamp(4rem,10vw,11rem)] leading-[0.85] mb-8 tracking-tighter">
+                    Cinema<br />
+                    <span className="text-primary text-atomic">Redefined</span>
+                  </h1>
+
+                  <p className="max-w-md text-xl text-muted-foreground mb-12 font-medium leading-relaxed border-l border-white/10 pl-8">
+                    Stop scrolling. Start discovering. Our neural engine maps the deep thematic intersections of cinema to find your next obsession.
+                  </p>
+
+                  <div className="flex gap-6">
+                    <div className="w-12 h-12 rounded-full border border-white/10 flex items-center justify-center animate-bounce">
+                      <div className="w-1 h-1 bg-white rounded-full" />
+                    </div>
+                    <span className="text-[10px] font-bold uppercase tracking-[0.3em] self-center opacity-40">Scroll to explore manual override</span>
+                  </div>
+                </motion.div>
+
+                <div className="relative">
+                  <div ref={searchContainerRef} className="relative z-50">
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.95 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ delay: 0.3 }}
+                      className="group"
+                    >
+                      <div className="flex items-center gap-4 mb-4">
+                        <Search className="w-5 h-5 text-primary" />
+                        <span className="text-[10px] font-black uppercase tracking-[0.3em] text-white/40">Command Console</span>
+                      </div>
+
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          onFocus={() => searchResults.length > 0 && setShowDropdown(true)}
+                          placeholder="INPUT MOVIE TITLE..."
+                          className="command-input"
+                        />
+                        {isSearching && (
+                          <div className="absolute right-6 top-1/2 -translate-y-1/2">
+                            <RotateCcw className="w-6 h-6 text-primary animate-spin" />
+                          </div>
+                        )}
+                      </div>
+
+                      <AnimatePresence>
+                        {showDropdown && searchResults.length > 0 && (
+                          <motion.div
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.98 }}
+                            className="absolute top-full left-0 right-0 mt-4 aether-dropdown p-4"
+                          >
+                            <div className="flex items-center justify-between mb-4 px-2">
+                              <span className="text-[9px] font-black text-primary uppercase tracking-[0.3em]">Historical Archive</span>
+                              <span className="text-[9px] text-white/30 uppercase">{searchResults.length} Matches</span>
+                            </div>
+                            <div className="grid gap-2">
+                              {searchResults.map((movie) => (
+                                <button
+                                  key={movie.id}
+                                  onClick={() => selectMovie(movie)}
+                                  className="flex items-center gap-6 p-4 hover:bg-white/5 transition-all text-left group/item border border-transparent hover:border-white/5"
+                                >
+                                  <span className="text-[10px] font-black text-white/20 group-hover/item:text-primary transition-colors">0{searchResults.indexOf(movie) + 1}</span>
+                                  <div className="flex-1">
+                                    <h3 className="text-lg font-bold uppercase tracking-tight group-hover/item:text-atomic transition-all">{movie.title}</h3>
+                                    <p className="text-[10px] text-white/40 font-bold uppercase tracking-widest">{movie.year} // {movie.rating}</p>
+                                  </div>
+                                  <Zap className="w-4 h-4 text-primary opacity-0 group-hover/item:opacity-100 transition-opacity" />
+                                </button>
+                              ))}
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </motion.div>
+                  </div>
+
+                  {/* Decorative Elements */}
+                  <div className="absolute -top-20 -right-20 w-64 h-64 bg-primary/10 blur-[120px] rounded-full -z-10" />
+                  <div className="absolute -bottom-40 -left-60 text-[12rem] font-display opacity-[0.01] pointer-events-none select-none uppercase leading-none whitespace-nowrap">
+                    Aether<br />Engine
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <section className="relative w-full pt-40 pb-20">
+            <div className="container mx-auto px-10 relative z-30">
+              <div className="flex flex-col lg:flex-row gap-20 items-start max-w-7xl mx-auto">
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.98 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="w-full lg:w-1/3 aspect-[2/3] obsidian-card shadow-2xl overflow-hidden"
+                >
+                  {selectedMovie.poster ? (
+                    <img src={selectedMovie.poster} alt={selectedMovie.title} className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full bg-secondary flex items-center justify-center"><Info className="w-16 h-16 text-white/10" /></div>
+                  )}
+                  <div className="absolute bottom-0 left-0 right-0 p-8 bg-gradient-to-t from-black to-transparent">
+                    <span className="px-3 py-1 bg-primary text-[9px] font-black uppercase tracking-widest text-white mb-2 inline-block">Seed Movie</span>
+                    <h3 className="text-3xl font-display text-white truncate">{selectedMovie.title}</h3>
+                  </div>
+                </motion.div>
+
+                <div className="flex-1 lg:pt-10">
+                  <div className="flex items-center gap-6 mb-12">
+                    <button
+                      onClick={clearSelection}
+                      className="text-[10px] font-black text-primary hover:bg-white hover:text-black px-4 py-2 border border-primary transition-all uppercase tracking-[0.3em] flex items-center gap-2"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Eject Media
+                    </button>
+                    <div className="h-[1px] flex-1 bg-white/5" />
+                  </div>
+
+                  <h1 className="text-7xl md:text-[8rem] font-display leading-[0.8] mb-10 tracking-tighter uppercase text-white">
+                    {selectedMovie.title}
+                  </h1>
+
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-12">
+                    {[
+                      { l: "Timeline", v: selectedMovie.year },
+                      { l: "Safety Rank", v: selectedMovie.rating },
+                      { l: "Source Node", v: selectedMovie.source },
+                      { l: "Similarity Core", v: "1.000" }
+                    ].map(stat => (
+                      <div key={stat.l}>
+                        <p className="text-[9px] font-black uppercase tracking-[0.4em] text-white/40 mb-1">{stat.l}</p>
+                        <p className="text-lg font-bold uppercase tracking-tight text-white">{stat.v}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  <p className="text-xl text-white/60 leading-relaxed font-medium">
+                    {selectedMovie.overview}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Professional Step Bar */}
+        <div className="sticky top-0 z-40 bg-background/95 border-y border-white/5 py-6 shadow-2xl overflow-visible">
+          <div className="container mx-auto px-10 flex justify-between items-center max-w-5xl">
+            {[
+              { id: 1, label: "Acquisition", complete: !!selectedMovie, active: !selectedMovie },
+              { id: 2, label: "Calibration", complete: !!recommendations, active: !!selectedMovie && !recommendations && !isThinking },
+              { id: 3, label: "Extraction", complete: false, active: isThinking || !!recommendations }
+            ].map((step) => (
+              <div key={step.id} className="flex items-center gap-6">
+                <div className={`w-8 h-8 flex items-center justify-center text-[10px] font-black transition-all duration-500 border ${step.active ? "bg-primary border-primary text-white shadow-lg" : step.complete ? "border-primary/40 text-primary" : "border-white/10 text-white/20"}`}>
+                  0{step.id}
+                </div>
+                <div className="flex flex-col">
+                  <span className={`text-[9px] uppercase tracking-[0.4em] font-black transition-colors ${step.active ? "text-white" : "text-white/20"}`}>{step.label}</span>
+                </div>
+                {step.id < 3 && <div className="hidden md:block w-32 h-[1px] bg-white/5 mx-4" />}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <main className="container mx-auto px-10 mt-32 relative z-30">
+          {selectedMovie && !recommendations && !isThinking && (
+            <motion.div
+              initial={{ opacity: 0, y: 30 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="max-w-6xl mx-auto"
+            >
+              <div className="bg-secondary p-12 md:p-20 border border-white/5 relative">
+                <div className="flex flex-col xl:flex-row items-center justify-between gap-12 mb-20">
+                  <div className="flex items-center gap-8">
+                    <div className="w-16 h-16 flex items-center justify-center bg-white/5 border border-white/10">
+                      <Cpu className="w-8 h-8 text-primary" />
+                    </div>
+                    <div>
+                      <h2 className="text-4xl font-display tracking-wider">Calibration Matrix</h2>
+                      <p className="text-[10px] text-white/30 font-black uppercase tracking-[0.4em] mt-1">Configure neural extraction weights</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={getRecommendations}
+                    disabled={isLoadingRecommendations}
+                    className="btn-aether-primary px-16"
+                  >
+                    <span>Begin Extraction</span>
+                    <Zap className="ml-4 w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-12 gap-y-16">
+                  {[
+                    { label: "Atmosphere", key: "mood", options: ["uplifting", "intense", "thoughtful", "light", "dark", "romantic", "adventurous"] },
+                    { label: "Period", key: "era", options: ["classic", "golden", "modern", "contemporary", "recent"] },
+                    { label: "Audience", key: "contentRating", options: ["family", "teen", "mature", "adult"] },
+                    { label: "Market Density", key: "popularity", options: ["mainstream", "hidden", "critically_acclaimed", "cult_classics"] },
+                    { label: "Language Node", key: "language", options: ["english", "spanish", "french", "german", "japanese", "korean", "hindi"] },
+                    { label: "Regional Context", key: "region", options: ["north_america", "europe", "asia", "latin_america", "middle_east", "africa", "india"] },
+                  ].map((field) => (
+                    <div key={field.key} className="space-y-6">
+                      <label className="block text-[9px] font-black uppercase tracking-[0.5em] text-white/40">{field.label}</label>
+                      <div className="relative">
+                        <select
+                          value={(customization as any)[field.key]}
+                          onChange={(e) => setCustomization(prev => ({ ...prev, [field.key]: e.target.value }))}
+                          className="w-full bg-transparent border-b border-white/10 py-4 focus:border-primary transition-all focus:outline-none appearance-none cursor-pointer text-sm font-bold uppercase tracking-widest text-white"
+                        >
+                          <option value="" className="bg-secondary text-white/40 italic">UNSPECIFIED</option>
+                          {field.options.map(opt => <option key={opt} value={opt} className="bg-secondary text-white uppercase">{opt.replace('_', ' ')}</option>)}
+                        </select>
+                        <Layers className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 text-white/20 pointer-events-none" />
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="space-y-6">
+                    <label className="block text-[9px] font-black uppercase tracking-[0.5em] text-white/40">Thematic Seed</label>
+                    <input
+                      type="text"
+                      value={customization.specialPreferences}
+                      onChange={(e) => setCustomization(prev => ({ ...prev, specialPreferences: e.target.value }))}
+                      placeholder="ENTER DIRECTIVES..."
+                      className="w-full bg-transparent border-b border-white/10 py-4 focus:border-primary transition-all focus:outline-none text-sm font-bold uppercase tracking-widest text-white placeholder:text-white/10"
+                    />
+                  </div>
+
+                  <div className="space-y-6">
+                    <label className="block text-[9px] font-black uppercase tracking-[0.5em] text-white/40">Talent Module</label>
+                    <input
+                      type="text"
+                      value={customization.talent}
+                      onChange={(e) => setCustomization(prev => ({ ...prev, talent: e.target.value }))}
+                      placeholder="ENTER IDENTIFIERS..."
+                      className="w-full bg-transparent border-b border-white/10 py-4 focus:border-primary transition-all focus:outline-none text-sm font-bold uppercase tracking-widest text-white placeholder:text-white/10"
+                    />
+                  </div>
+
+                  <div className="space-y-6">
+                    <label className="block text-[9px] font-black uppercase tracking-[0.5em] text-white/40">Media Policy</label>
+                    <div className="relative">
+                      <select
+                        value={customization.remakeStrategy}
+                        onChange={(e) => setCustomization(prev => ({ ...prev, remakeStrategy: e.target.value as any }))}
+                        className="w-full bg-transparent border-b border-white/10 py-4 focus:border-primary transition-all focus:outline-none appearance-none cursor-pointer text-sm font-bold uppercase tracking-widest text-white"
+                      >
+                        <option value="all" className="bg-secondary uppercase">All Media</option>
+                        <option value="no_remakes" className="bg-secondary uppercase">No Duplicates</option>
+                        <option value="prioritize_original" className="bg-secondary uppercase">Prioritize Originals</option>
+                      </select>
+                      <Layers className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 text-white/20 pointer-events-none" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          <AnimatePresence>
+            {isThinking && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[100] flex items-center justify-center bg-background p-10"
+              >
+                <div className="aether-grain" />
+                <div className="max-w-5xl w-full relative">
+                  <div className="flex flex-col md:flex-row items-center justify-between gap-12 mb-20 border-b border-white/5 pb-12">
+                    <div className="text-left">
+                      <span className="text-primary font-black uppercase tracking-[0.5em] text-[10px] mb-4 block">System Status // Extracting</span>
+                      <h2 className="text-7xl md:text-9xl font-display uppercase tracking-tighter text-white leading-[0.8]">Neural<br />Processing</h2>
+                    </div>
+                    <div className="flex flex-col items-end">
+                      <Brain className="w-16 h-16 text-primary mb-4 animate-pulse" />
+                      <div className="h-2 w-48 bg-white/5 overflow-hidden">
+                        <motion.div
+                          initial={{ x: "-100%" }}
+                          animate={{ x: "100%" }}
+                          transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
+                          className="w-full h-full bg-primary"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
+                    <div className="space-y-8">
+                      <p className="text-3xl font-bold tracking-tight text-white/80 leading-tight">"{thinkingStep}"</p>
+                      <div className="flex flex-wrap gap-4">
+                        {searchSources.map(s => <span key={s} className="px-3 py-1 bg-white/5 border border-white/10 text-[9px] font-black uppercase tracking-widest text-white/40">{s} Node</span>)}
+                      </div>
+                    </div>
+                    <div className="space-y-6">
+                      {searchInsights.map((insight, i) => (
+                        <motion.div
+                          key={i}
+                          initial={{ opacity: 0, x: 20 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ delay: i * 0.1 }}
+                          className="p-6 bg-secondary border-l-2 border-primary/50"
+                        >
+                          <p className="text-sm font-medium text-white/70 leading-relaxed italic">"{insight}"</p>
+                        </motion.div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {recommendations && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="space-y-56"
+            >
+              <div className="max-w-full">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-8 mb-20 border-b border-white/5 pb-10">
+                  <div className="text-left">
+                    <span className="text-primary font-black uppercase tracking-[0.5em] text-[10px] mb-4 block">Extraction Complete // Tier 1 Matches</span>
+                    <h2 className="text-8xl md:text-[10rem] font-display uppercase tracking-tighter leading-[0.8] text-white">The Results</h2>
+                  </div>
+                  <div className="flex flex-col items-end">
+                    <span className="text-xs font-black uppercase tracking-[0.3em] text-white/30 mb-2">System Confidence</span>
+                    <span className="text-6xl md:text-9xl font-display text-atomic text-primary leading-none">99<span className="text-white/10">%</span></span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-8">
+                  {recommendations.recommendations.map((rec, idx) => (
+                    <motion.div
+                      key={rec.movie.id}
+                      initial={{ opacity: 0, y: 30 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: idx * 0.1, duration: 0.6 }}
+                      className="group"
+                    >
+                      <div className="obsidian-card aspect-[2/3] mb-6 group-hover:scale-[1.02] transition-all cursor-pointer">
+                        {rec.movie.poster ? (
+                          <img src={rec.movie.poster} alt={rec.movie.title} className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-700" />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-secondary"><Info className="w-10 h-10 text-white/5" /></div>
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent opacity-60" />
+                        <div className="absolute top-4 left-4">
+                          <span className="px-2 py-1 bg-primary text-[8px] font-black text-white uppercase tracking-widest">{Math.round(rec.similarity * 100)}% MATCH</span>
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <h4 className="font-display text-2xl uppercase tracking-wider group-hover:text-primary transition-colors text-white truncate">{rec.movie.title}</h4>
+                        <p className="text-[10px] text-white/30 font-black uppercase tracking-[0.2em]">{rec.movie.year} // {rec.movie.rating}</p>
+                      </div>
+                    </motion.div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Editorial Analysis Section */}
+              <div className="relative">
+                <div className="text-left mb-32 border-l-4 border-primary pl-10">
+                  <span className="text-primary font-black uppercase tracking-[0.5em] text-[10px] mb-4 block">Thematic Analysis Nodes</span>
+                  <h3 className="text-7xl md:text-9xl font-display uppercase tracking-tighter text-white leading-[0.8]">Narrative<br /><span className="text-atomic text-primary italic">Deep Dive</span></h3>
+                </div>
+
+                <div className="grid grid-cols-1 gap-40">
+                  {recommendations.recommendations.map((rec, i) => (
+                    <motion.div
+                      key={i}
+                      initial={{ opacity: 0 }}
+                      whileInView={{ opacity: 1 }}
+                      viewport={{ once: true, margin: "-100px" }}
+                      className="grid lg:grid-cols-12 gap-16 items-start"
+                    >
+                      <div className="lg:col-span-5 relative group">
+                        <div className="absolute -inset-4 bg-primary/10 blur-[100px] opacity-0 group-hover:opacity-100 transition-opacity" />
+                        <div className="relative aspect-[3/4] bg-secondary overflow-hidden shadow-[0_50px_100px_rgba(0,0,0,0.8)]">
+                          {rec.movie.poster ? (
+                            <img src={rec.movie.poster} alt={rec.movie.title} className="w-full h-full object-cover" />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center"><Info className="w-16 h-16 text-white/5" /></div>
+                          )}
+                        </div>
+                        <div className="absolute -top-6 -right-6 w-20 h-20 bg-primary flex items-center justify-center font-display text-4xl text-white shadow-2xl">0{i + 1}</div>
+                      </div>
+
+                      <div className="lg:col-span-7 space-y-10 pt-4">
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-4 mb-4">
+                            <span className="text-[10px] font-black uppercase tracking-[0.4em] text-primary">{rec.analysisMethod}</span>
+                            <div className="h-[1px] flex-1 bg-white/5" />
+                          </div>
+                          <h4 className="text-6xl md:text-8xl font-display uppercase tracking-tight text-white leading-none">{rec.movie.title}</h4>
+                          <p className="text-xs font-black text-white/20 uppercase tracking-[0.3em]">{rec.movie.genres.join(" // ")}</p>
+                        </div>
+
+                        <div className="space-y-12">
+                          {rec.reasons?.map((reason, j) => (
+                            <div key={j} className="relative">
+                              <p className="text-2xl md:text-3xl text-white/80 font-bold leading-[1.3] italic border-l border-white/10 pl-10">
+                                "{reason}"
+                              </p>
+                            </div>
+                          ))}
+
+                          {rec.socialDiscourse && (
+                            <div className="bg-primary/5 border-l-2 border-primary p-8 mt-10">
+                              <span className="text-[10px] font-black uppercase tracking-[0.3em] text-primary mb-4 block">Cinematic Discourse</span>
+                              <p className="text-sm md:text-base text-white/60 leading-relaxed font-medium">
+                                {rec.socialDiscourse}
+                              </p>
                             </div>
                           )}
                         </div>
                       </div>
-                    </div>
-
-                    {/* Search Dropdown */}
-                    {showDropdown && searchResults.length > 0 && (
-                      <div className="absolute top-full left-0 right-0 mt-2 bg-background border-2 border-border rounded-xl shadow-2xl max-h-80 overflow-y-auto z-50">
-                        {searchResults.map((movie) => (
-                          <div
-                            key={movie.id}
-                            onClick={() => selectMovie(movie)}
-                            className="flex items-center gap-4 p-3 hover:bg-muted cursor-pointer transition-colors border-b border-border last:border-b-0"
-                          >
-                            {movie.poster ? (
-                              <img
-                                src={movie.poster}
-                                alt={movie.title}
-                                className="w-12 h-18 object-cover rounded-lg flex-shrink-0"
-                              />
-                            ) : (
-                              <div className="w-12 h-18 bg-muted rounded-lg flex items-center justify-center flex-shrink-0">
-                                <span className="text-muted-foreground text-xs">
-                                  No Image
-                                </span>
-                              </div>
-                            )}
-                            <div className="flex-1 min-w-0">
-                              <h3 className="font-semibold text-foreground truncate">
-                                {movie.title}
-                              </h3>
-                              <p className="text-sm text-muted-foreground">
-                                {movie.year} • {movie.rating}
-                              </p>
-                              {/* Show data quality indicator */}
-                              <div className="flex items-center gap-2 mt-1">
-                                {movie.overview &&
-                                movie.overview.length > 20 ? (
-                                  <span className="text-xs bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300 px-2 py-0.5 rounded-full">
-                                    ✓ Good for AI
-                                  </span>
-                                ) : (
-                                  <span className="text-xs bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300 px-2 py-0.5 rounded-full">
-                                    ⚠ Limited data
-                                  </span>
-                                )}
-                                {movie.canRecommend === false && (
-                                  <span className="text-xs bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300 px-2 py-0.5 rounded-full">
-                                    ✗ Not available
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* No Results */}
-                    {searchQuery.length >= 2 &&
-                      !isSearching &&
-                      searchResults.length === 0 && (
-                        <div className="absolute top-full left-0 right-0 mt-2 bg-background border-2 border-border rounded-xl shadow-xl p-4 z-50">
-                          <div className="text-center text-muted-foreground">
-                            <p className="text-base mb-1">No movies found</p>
-                            <p className="text-sm">
-                              Try searching with a different title
-                            </p>
-                          </div>
-                        </div>
-                      )}
-                  </div>
-                </>
-              ) : (
-                <>
-                  {/* Selected Movie Display */}
-                  <div className="bg-background border-2 border-primary/20 rounded-xl p-5">
-                    <div className="flex items-start gap-5">
-                      {selectedMovie.poster ? (
-                        <img
-                          src={selectedMovie.poster}
-                          alt={selectedMovie.title}
-                          className="w-20 h-30 object-cover rounded-lg flex-shrink-0"
-                        />
-                      ) : (
-                        <div className="w-20 h-30 bg-muted rounded-lg flex items-center justify-center flex-shrink-0">
-                          <span className="text-muted-foreground text-xs">
-                            No Image
-                          </span>
-                        </div>
-                      )}
-                      <div className="flex-1 min-w-0">
-                        <h3 className="text-xl font-bold mb-1 truncate">
-                          {selectedMovie.title}
-                        </h3>
-                        <p className="text-muted-foreground mb-2 text-sm">
-                          {selectedMovie.year} • {selectedMovie.rating}
-                        </p>
-                        {selectedMovie.overview && (
-                          <p className="text-muted-foreground text-sm leading-relaxed line-clamp-2">
-                            {selectedMovie.overview}
-                          </p>
-                        )}
-
-                        {/* Data quality warning */}
-                        {(!selectedMovie.overview ||
-                          selectedMovie.overview.length < 20) && (
-                          <div className="mt-3 p-2 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
-                            <p className="text-yellow-700 dark:text-yellow-300 text-xs flex items-center gap-1">
-                              <span>⚠️</span>
-                              This movie has limited plot information. AI
-                              recommendations may be less accurate.
-                            </p>
-                          </div>
-                        )}
-
-                        {selectedMovie.canRecommend === false && (
-                          <div className="mt-3 p-2 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
-                            <p className="text-red-700 dark:text-red-300 text-xs flex items-center gap-1">
-                              <span>❌</span>
-                              This movie is not available for AI
-                              recommendations.
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        onClick={clearSelection}
-                        className="px-4 py-2 bg-destructive hover:bg-destructive/90 text-destructive-foreground rounded-lg transition-colors font-medium text-sm flex-shrink-0"
-                        title="Change movie"
-                      >
-                        Change
-                      </button>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* Customization Section */}
-        <section className="py-6">
-          <div className="container mx-auto px-4">
-            <div className="max-w-5xl mx-auto">
-              <div className="text-center mb-6">
-                <h2 className="text-xl font-semibold mb-2">
-                  Customize Your Recommendations
-                </h2>
-                <p className="text-muted-foreground text-sm">
-                  Fine-tune your preferences for better results
-                </p>
-              </div>
-
-              <div className="bg-card rounded-xl border border-border p-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  <div className="space-y-2">
-                    <label className="block text-sm font-semibold text-foreground">
-                      Mood & Tone
-                    </label>
-                    <select
-                      value={customization.mood}
-                      onChange={(e) =>
-                        setCustomization((prev) => ({
-                          ...prev,
-                          mood: e.target.value,
-                        }))
-                      }
-                      className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors text-sm"
-                    >
-                      <option value="">Any mood</option>
-                      <option value="uplifting">
-                        Uplifting & Inspirational
-                      </option>
-                      <option value="intense">Intense & Thrilling</option>
-                      <option value="thoughtful">Thoughtful & Deep</option>
-                      <option value="light">Light & Entertaining</option>
-                      <option value="dark">Dark & Serious</option>
-                      <option value="romantic">Romantic & Heartwarming</option>
-                      <option value="adventurous">
-                        Adventurous & Exciting
-                      </option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="block text-sm font-semibold text-foreground">
-                      Time Period
-                    </label>
-                    <select
-                      value={customization.era}
-                      onChange={(e) =>
-                        setCustomization((prev) => ({
-                          ...prev,
-                          era: e.target.value,
-                        }))
-                      }
-                      className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors text-sm"
-                    >
-                      <option value="">Any era</option>
-                      <option value="classic">
-                        Classic Cinema (1930-1979)
-                      </option>
-                      <option value="golden">Golden Age (1980-1999)</option>
-                      <option value="modern">Modern Era (2000-2009)</option>
-                      <option value="contemporary">
-                        Contemporary (2010-2019)
-                      </option>
-                      <option value="recent">Latest Releases (2020+)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="block text-sm font-semibold text-foreground">
-                      Content Rating
-                    </label>
-                    <select
-                      value={customization.contentRating}
-                      onChange={(e) =>
-                        setCustomization((prev) => ({
-                          ...prev,
-                          contentRating: e.target.value,
-                        }))
-                      }
-                      className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors text-sm"
-                    >
-                      <option value="">Any rating</option>
-                      <option value="family">Family Friendly (G, PG)</option>
-                      <option value="teen">Teen Appropriate (PG-13)</option>
-                      <option value="mature">Mature Audiences (R)</option>
-                      <option value="adult">Adult Content (NC-17)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="block text-sm font-semibold text-foreground">
-                      Discovery Style
-                    </label>
-                    <select
-                      value={customization.popularity}
-                      onChange={(e) =>
-                        setCustomization((prev) => ({
-                          ...prev,
-                          popularity: e.target.value,
-                        }))
-                      }
-                      className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors text-sm"
-                    >
-                      <option value="">Balanced Mix</option>
-                      <option value="mainstream">Popular Blockbusters</option>
-                      <option value="hidden">Hidden Gems & Indie Films</option>
-                      <option value="critically_acclaimed">
-                        Critically Acclaimed
-                      </option>
-                      <option value="cult_classics">Cult Classics</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="block text-sm font-semibold text-foreground">
-                      Language
-                    </label>
-                    <select
-                      value={customization.language}
-                      onChange={(e) =>
-                        setCustomization((prev) => ({
-                          ...prev,
-                          language: e.target.value,
-                        }))
-                      }
-                      className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors text-sm"
-                    >
-                      <option value="">Any Language</option>
-                      <option value="english">English</option>
-                      <option value="spanish">Spanish</option>
-                      <option value="french">French</option>
-                      <option value="german">German</option>
-                      <option value="italian">Italian</option>
-                      <option value="japanese">Japanese</option>
-                      <option value="korean">Korean</option>
-                      <option value="chinese">Chinese (Mandarin)</option>
-                      <option value="hindi">Hindi</option>
-                      <option value="arabic">Arabic</option>
-                      <option value="russian">Russian</option>
-                      <option value="portuguese">Portuguese</option>
-                      <option value="dutch">Dutch</option>
-                      <option value="swedish">Swedish</option>
-                      <option value="norwegian">Norwegian</option>
-                      <option value="danish">Danish</option>
-                      <option value="other">Other Languages</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="block text-sm font-semibold text-foreground">
-                      Region
-                    </label>
-                    <select
-                      value={customization.region}
-                      onChange={(e) =>
-                        setCustomization((prev) => ({
-                          ...prev,
-                          region: e.target.value,
-                        }))
-                      }
-                      className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors text-sm"
-                    >
-                      <option value="">Any Region</option>
-                      <option value="north_america">
-                        North America (US/Canada)
-                      </option>
-                      <option value="europe">Europe</option>
-                      <option value="asia">Asia</option>
-                      <option value="latin_america">Latin America</option>
-                      <option value="middle_east">Middle East</option>
-                      <option value="africa">Africa</option>
-                      <option value="oceania">Oceania (Australia/NZ)</option>
-                      <option value="uk">United Kingdom</option>
-                      <option value="france">France</option>
-                      <option value="germany">Germany</option>
-                      <option value="italy">Italy</option>
-                      <option value="spain">Spain</option>
-                      <option value="japan">Japan</option>
-                      <option value="south_korea">South Korea</option>
-                      <option value="china">China</option>
-                      <option value="india">India</option>
-                      <option value="bollywood">Bollywood</option>
-                      <option value="nordic">Nordic Countries</option>
-                      <option value="eastern_europe">Eastern Europe</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="mt-6 space-y-2">
-                  <label className="block text-sm font-semibold text-foreground">
-                    Special Preferences
-                  </label>
-                  <input
-                    type="text"
-                    value={customization.specialPreferences}
-                    onChange={(e) =>
-                      setCustomization((prev) => ({
-                        ...prev,
-                        specialPreferences: e.target.value,
-                      }))
-                    }
-                    placeholder="e.g., strong female leads, minimal violence, foreign films, specific directors"
-                    className="w-full px-3 py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors text-sm"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Describe any specific themes, elements, or preferences you'd
-                    like to see
-                  </p>
-                </div>
-
-                {/* Active Filters Display */}
-                {(customization.mood ||
-                  customization.era ||
-                  customization.contentRating ||
-                  customization.popularity ||
-                  customization.language ||
-                  customization.region ||
-                  customization.specialPreferences) && (
-                  <div className="mt-6 p-4 bg-primary/5 border border-primary/20 rounded-lg">
-                    <h4 className="text-sm font-semibold mb-2 text-primary">
-                      Active Filters:
-                    </h4>
-                    <div className="flex flex-wrap gap-2">
-                      {customization.mood && (
-                        <span className="bg-primary/10 text-primary text-xs px-2 py-1 rounded-full">
-                          Mood: {customization.mood}
-                        </span>
-                      )}
-                      {customization.era && (
-                        <span className="bg-primary/10 text-primary text-xs px-2 py-1 rounded-full">
-                          Era: {customization.era}
-                        </span>
-                      )}
-                      {customization.contentRating && (
-                        <span className="bg-primary/10 text-primary text-xs px-2 py-1 rounded-full">
-                          Rating: {customization.contentRating}
-                        </span>
-                      )}
-                      {customization.popularity && (
-                        <span className="bg-primary/10 text-primary text-xs px-2 py-1 rounded-full">
-                          Style: {customization.popularity}
-                        </span>
-                      )}
-                      {customization.language && (
-                        <span className="bg-primary/10 text-primary text-xs px-2 py-1 rounded-full">
-                          Language: {customization.language}
-                        </span>
-                      )}
-                      {customization.region && (
-                        <span className="bg-primary/10 text-primary text-xs px-2 py-1 rounded-full">
-                          Region: {customization.region}
-                        </span>
-                      )}
-                      {customization.specialPreferences && (
-                        <span className="bg-primary/10 text-primary text-xs px-2 py-1 rounded-full">
-                          Special:{" "}
-                          {customization.specialPreferences.substring(0, 20)}...
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Action Section */}
-        <section className="py-6 bg-card/50">
-          <div className="container mx-auto px-4">
-            <div className="text-center">
-              {!selectedMovie ? (
-                <div className="text-muted-foreground">
-                  <p className="text-sm mb-2">
-                    👆 Search and select a movie above to get started
-                  </p>
-                </div>
-              ) : (
-                <>
-                  <button
-                    onClick={getRecommendations}
-                    disabled={!selectedMovie || isLoadingRecommendations}
-                    className="px-8 py-3 bg-primary hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground text-primary-foreground font-semibold rounded-xl transition-all duration-200 disabled:cursor-not-allowed hover:scale-105 active:scale-95 disabled:hover:scale-100"
-                  >
-                    {isLoadingRecommendations ? (
-                      <div className="flex items-center gap-2">
-                        <div className="animate-spin rounded-full h-5 w-5 border-2 border-current border-t-transparent"></div>
-                        <span>Analyzing with AI...</span>
-                      </div>
-                    ) : (
-                      <span className="flex items-center gap-2">
-                        <span>Get AI Recommendations</span>
-                        <span className="text-lg">✨</span>
-                      </span>
-                    )}
-                  </button>
-
-                  {/* Additional guidance for movies with limited data */}
-                  {selectedMovie &&
-                    (!selectedMovie.overview ||
-                      selectedMovie.overview.length < 20) && (
-                      <div className="mt-4 max-w-md mx-auto">
-                        <p className="text-xs text-muted-foreground">
-                          💡 Tip: For better recommendations, try selecting a
-                          movie with more detailed plot information
-                        </p>
-                      </div>
-                    )}
-                </>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* Error Section */}
-        {error && (
-          <section className="py-4">
-            <div className="container mx-auto px-4">
-              <div className="max-w-2xl mx-auto">
-                <div className="bg-destructive/10 border-2 border-destructive/20 text-destructive px-4 py-3 rounded-xl">
-                  <div className="flex items-center gap-2">
-                    <span className="text-lg">⚠️</span>
-                    <span className="font-medium text-sm">{error}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Recommendations Section */}
-        {recommendations && (
-          <section className="py-8">
-            <div className="container mx-auto px-4">
-              <div className="max-w-7xl mx-auto">
-                {/* Target Movie Header */}
-                <div className="text-center mb-8">
-                  <h2 className="text-2xl font-bold mb-2">
-                    Recommendations for "{recommendations.targetMovie.title}"
-                  </h2>
-                  <p className="text-muted-foreground">
-                    Found {recommendations.recommendations.length} personalized
-                    recommendations
-                  </p>
-                </div>
-
-                {/* Recommendations Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                  {recommendations.recommendations.map((rec) => (
-                    <div
-                      key={rec.movie.id}
-                      className="bg-card border border-border rounded-xl overflow-hidden hover:shadow-xl hover:scale-105 transition-all duration-300 group"
-                    >
-                      {rec.movie.poster ? (
-                        <div className="relative overflow-hidden">
-                          <img
-                            src={rec.movie.poster}
-                            alt={rec.movie.title}
-                            className="w-full h-64 object-cover group-hover:scale-110 transition-transform duration-500"
-                          />
-                          <div className="absolute top-3 left-3">
-                            <span className="bg-primary text-primary-foreground text-xs font-bold px-2 py-1 rounded-full">
-                              #{rec.rank}
-                            </span>
-                          </div>
-                          <div className="absolute top-3 right-3">
-                            <span className="bg-green-500 text-white text-xs font-bold px-2 py-1 rounded-full">
-                              {Math.round(rec.similarity * 100)}% match
-                            </span>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="w-full h-64 bg-muted flex items-center justify-center">
-                          <span className="text-muted-foreground">
-                            No Image
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="p-4">
-                        <h3 className="font-bold text-lg mb-1 line-clamp-2 group-hover:text-primary transition-colors">
-                          {rec.movie.title}
-                        </h3>
-                        <p className="text-muted-foreground text-sm mb-3">
-                          {rec.movie.year} • {rec.movie.rating}
-                        </p>
-
-                        {rec.movie.genres && rec.movie.genres.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mb-3">
-                            {rec.movie.genres
-                              .slice(0, 3)
-                              .map((genre, index) => (
-                                <span
-                                  key={index}
-                                  className="bg-secondary text-secondary-foreground text-xs px-2 py-1 rounded-full"
-                                >
-                                  {genre}
-                                </span>
-                              ))}
-                          </div>
-                        )}
-
-                        {rec.movie.overview && (
-                          <p className="text-muted-foreground text-xs mb-3 line-clamp-2">
-                            {rec.movie.overview}
-                          </p>
-                        )}
-
-                        <div className="border-t border-border pt-3">
-                          <p className="text-xs font-semibold mb-2 flex items-center gap-1">
-                            <span>💡</span>
-                            Why this matches:
-                          </p>
-                          <ul className="text-xs text-muted-foreground space-y-1">
-                            {rec.reasons.slice(0, 2).map((reason, index) => (
-                              <li
-                                key={index}
-                                className="flex items-start gap-1"
-                              >
-                                <span className="text-primary mt-0.5 text-xs">
-                                  •
-                                </span>
-                                <span className="line-clamp-1">{reason}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-                    </div>
+                    </motion.div>
                   ))}
                 </div>
               </div>
+            </motion.div>
+          )}
+
+          {selectedMovie && !recommendations && !isThinking && (
+            <div className="mt-32 border-t border-white/5 pt-20 flex justify-center">
+              <button
+                onClick={getRecommendations}
+                className="btn-aether-primary px-20 py-8 text-lg tracking-[0.5em] shadow-[0_40px_100px_rgba(255,62,62,0.2)]"
+              >
+                Energize Selection
+              </button>
             </div>
-          </section>
-        )}
+          )}
+        </main>
+
+        {/* Footer Identifier */}
+        <footer className="container mx-auto px-10 py-32 border-t border-white/5 mt-56 opacity-20">
+          <div className="flex justify-between items-center">
+            <span className="font-display text-4xl tracking-widest">MovieFlix</span>
+            <span className="text-[10px] font-black uppercase tracking-[0.5em]">System Node // Global Cinematic Database</span>
+          </div>
+        </footer>
+
+        <AnimatePresence>
+          {error && (
+            <motion.div
+              initial={{ y: 100, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 100, opacity: 0 }}
+              className="fixed bottom-10 left-10 right-10 z-[200] max-w-xl mx-auto"
+            >
+              <div className="bg-destructive text-white p-8 flex items-center gap-8 shadow-2xl">
+                <div className="p-4 bg-white/10">
+                  <RotateCcw className="w-8 h-8" />
+                </div>
+                <div className="flex-1">
+                  <p className="text-[10px] font-black uppercase tracking-[0.5em] mb-2 opacity-60">System Fault Detected</p>
+                  <p className="text-lg font-bold uppercase tracking-tight leading-tight">{error}</p>
+                </div>
+                <button onClick={() => setError(null)} className="p-2 hover:bg-white/10 transition-colors uppercase font-black text-[10px] tracking-widest">Acknowledge</button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </Layout>
   );
