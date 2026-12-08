@@ -25,7 +25,7 @@ export function useMovies(
   options: UseMoviesOptions = {}
 ): UseMoviesReturn {
   const { initialPage = 1, limit = 20, autoFetch = true } = options;
-  
+
   const [movies, setMovies] = useState<Movie[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,12 +37,12 @@ export function useMovies(
     try {
       setLoading(true);
       setError(null);
-      
+
       const response = await fetchFunction(page, limit);
-      
+
       // Ensure response.data is always an array
       const moviesData = Array.isArray(response.data) ? response.data : [];
-      
+
       setMovies(prev => append ? [...prev, ...moviesData] : moviesData);
       setHasMore(response.hasMore);
       setTotalCount(response.total);
@@ -77,14 +77,14 @@ export function useMovies(
   useEffect(() => {
     if (autoFetch) {
       let mounted = true;
-      
+
       const fetch = async () => {
         try {
           setLoading(true);
           setError(null);
-          
+
           const response = await fetchFunction(initialPage, limit);
-          
+
           if (mounted) {
             // Ensure response.data is always an array
             const moviesData = Array.isArray(response.data) ? response.data : [];
@@ -104,9 +104,9 @@ export function useMovies(
           }
         }
       };
-      
+
       fetch();
-      
+
       return () => {
         mounted = false;
       };
@@ -137,10 +137,10 @@ export function useTrendingMovies(limit = 20, region: 'all' | 'indian' | 'foreig
     try {
       setLoading(true);
       setError(null);
-      
+
       // Use unified API with region parameter
       const data = await movieApi.getTrendingMovies(limit, region);
-      
+
       // Ensure data is always an array
       setMovies(Array.isArray(data) ? data : []);
       setLastUpdated(new Date());
@@ -154,7 +154,7 @@ export function useTrendingMovies(limit = 20, region: 'all' | 'indian' | 'foreig
 
   useEffect(() => {
     let mounted = true;
-    
+
     const runFetch = async () => {
       if (mounted) {
         await fetchTrending();
@@ -162,7 +162,7 @@ export function useTrendingMovies(limit = 20, region: 'all' | 'indian' | 'foreig
     };
 
     runFetch();
-    
+
     // Auto-refresh every 10 minutes for trending content
     const refreshInterval = setInterval(() => {
       if (mounted) {
@@ -170,7 +170,7 @@ export function useTrendingMovies(limit = 20, region: 'all' | 'indian' | 'foreig
         fetchTrending();
       }
     }, 10 * 60 * 1000); // 10 minutes
-    
+
     return () => {
       mounted = false;
       clearInterval(refreshInterval);
@@ -190,10 +190,10 @@ export function usePopularMovies(limit = 20, region: 'all' | 'indian' | 'foreign
     try {
       setLoading(true);
       setError(null);
-      
+
       // Use unified API with region parameter
       const data = await movieApi.getPopularMovies(limit, region);
-      
+
       // Ensure data is always an array
       setMovies(Array.isArray(data) ? data : []);
       setLastUpdated(new Date());
@@ -207,7 +207,7 @@ export function usePopularMovies(limit = 20, region: 'all' | 'indian' | 'foreign
 
   useEffect(() => {
     let mounted = true;
-    
+
     const runFetch = async () => {
       if (mounted) {
         await fetchPopular();
@@ -215,7 +215,7 @@ export function usePopularMovies(limit = 20, region: 'all' | 'indian' | 'foreign
     };
 
     runFetch();
-    
+
     // Auto-refresh every 15 minutes for popular content (less frequent than trending)
     const refreshInterval = setInterval(() => {
       if (mounted) {
@@ -223,7 +223,7 @@ export function usePopularMovies(limit = 20, region: 'all' | 'indian' | 'foreign
         fetchPopular();
       }
     }, 15 * 60 * 1000); // 15 minutes
-    
+
     return () => {
       mounted = false;
       clearInterval(refreshInterval);
@@ -233,9 +233,61 @@ export function usePopularMovies(limit = 20, region: 'all' | 'indian' | 'foreign
   return { movies, loading, error, lastUpdated, refresh: fetchPopular };
 }
 
+export function useRecentMovies(limit = 20, region: 'all' | 'indian' | 'foreign' = 'all') {
+  const [movies, setMovies] = useState<Movie[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchRecent = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await movieApi.getRecentMovies(limit, region);
+      setMovies(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch recent movies');
+      setMovies([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [limit, region]);
+
+  useEffect(() => {
+    fetchRecent();
+  }, [fetchRecent]);
+
+  return { movies, loading, error, refresh: fetchRecent };
+}
+
+export function useUpcomingMovies(limit = 20, region: 'all' | 'indian' | 'foreign' = 'all') {
+  const [movies, setMovies] = useState<Movie[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchUpcoming = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await movieApi.getUpcomingMovies(limit, region);
+      setMovies(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch upcoming movies');
+      setMovies([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [limit, region]);
+
+  useEffect(() => {
+    fetchUpcoming();
+  }, [fetchUpcoming]);
+
+  return { movies, loading, error, refresh: fetchUpcoming };
+}
+
 export function useMoviesByGenre(genreId: number, options: UseMoviesOptions & { region?: 'all' | 'indian' | 'foreign' } = {}) {
   const { region = 'all', ...restOptions } = options;
-  
+
   // Memoize the fetch function to prevent infinite re-renders
   const fetchFunction = useMemo(() => {
     if (region === 'all') {
@@ -244,13 +296,13 @@ export function useMoviesByGenre(genreId: number, options: UseMoviesOptions & { 
       return (page: number, limit: number) => movieApi.getMoviesByRegion(region, page, limit, { genre: genreId });
     }
   }, [genreId, region]);
-  
+
   return useMovies(fetchFunction, restOptions);
 }
 
 export function useSearchMovies(filters: SearchFilters, options: UseMoviesOptions & { region?: 'all' | 'indian' | 'foreign' } = {}) {
   const { region = 'all', ...restOptions } = options;
-  
+
   // Memoize the fetch function to prevent infinite re-renders
   const fetchFunction = useMemo(() => {
     if (region === 'all') {
@@ -259,7 +311,7 @@ export function useSearchMovies(filters: SearchFilters, options: UseMoviesOption
       return (page: number, limit: number) => movieApi.searchMoviesByRegion(region, filters.query || '', page, limit);
     }
   }, [JSON.stringify(filters), region]); // Use JSON.stringify for deep comparison
-  
+
   return useMovies(fetchFunction, { ...restOptions, autoFetch: false });
 }
 
@@ -270,19 +322,19 @@ export function useBrowseMovies(
   options: UseMoviesOptions & { region?: 'all' | 'indian' | 'foreign' } = {}
 ) {
   const { region = 'all', ...restOptions } = options;
-  
+
   // Memoize the fetch function to prevent infinite re-renders
   const fetchFunction = useMemo(() => {
     if (region === 'all') {
       return (page: number, limit: number) => movieApi.browseMovies(criteria, page, limit, sortBy, sortOrder);
     } else {
-      return (page: number, limit: number) => movieApi.getMoviesByRegion(region, page, limit, { 
-        genre: criteria.genre, 
-        year: criteria.year, 
-        sortBy 
+      return (page: number, limit: number) => movieApi.getMoviesByRegion(region, page, limit, {
+        genre: criteria.genre,
+        year: criteria.year,
+        sortBy
       });
     }
   }, [JSON.stringify(criteria), sortBy, sortOrder, region]); // Use JSON.stringify for deep comparison
-  
+
   return useMovies(fetchFunction, restOptions);
 }
