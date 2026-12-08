@@ -1,0 +1,6 @@
+.env
+.env.*
+node_modules/
+frontend/build_log.txt
+frontend/build_output.txt
+backend/data/*.json
